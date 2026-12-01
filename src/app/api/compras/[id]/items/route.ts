@@ -154,8 +154,19 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       if (aProcesar.length > 0) {
         const itemsAProcesar = await tx.oTRepuesto.findMany({
           where: { id: { in: aProcesar }, po_id: compraId },
-          select: { id: true, solo_para_oc: true },
+          select: { id: true, solo_para_oc: true, cantidad_recibida: true, descripcion: true, oc_descripcion: true },
         });
+        // Un ítem con algo ya recibido entró al almacén: quitarlo de la OC lo
+        // devolvería a Requerimientos como si no hubiera llegado (pedido
+        // 2026-12-01). Se bloquea; la recepción se corrige por su propio camino.
+        const conRecibido = itemsAProcesar.filter((i) => Number(i.cantidad_recibida ?? 0) > 0);
+        if (conRecibido.length > 0) {
+          const nombres = conRecibido.map((i) => `"${i.oc_descripcion ?? i.descripcion ?? `#${i.id}`}"`).join(", ");
+          throw Object.assign(
+            new Error(`No se puede quitar de la OC lo que ya tiene cantidad recibida: ${nombres}.`),
+            { code: "YA_RECIBIDO" },
+          );
+        }
         const aBorrar = itemsAProcesar.filter((i) => i.solo_para_oc === true).map((i) => i.id);
         const aDesvincular = itemsAProcesar.filter((i) => i.solo_para_oc !== true).map((i) => i.id);
         if (aBorrar.length > 0) {
@@ -354,6 +365,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     const err = error as { code?: string; message?: string };
     if (err?.code === "NOT_FOUND") return NextResponse.json({ error: err.message }, { status: 404 });
     if (err?.code === "ANULADO") return NextResponse.json({ error: err.message }, { status: 400 });
+    if (err?.code === "YA_RECIBIDO") return NextResponse.json({ error: err.message }, { status: 400 });
     if (err?.code === "SIN_OT") return NextResponse.json({ error: err.message }, { status: 400 });
     console.error("PATCH /api/compras/[id]/items error:", error);
     return NextResponse.json({ error: "Error al editar items" }, { status: 500 });

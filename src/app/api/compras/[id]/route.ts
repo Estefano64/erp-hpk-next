@@ -146,6 +146,8 @@ export async function GET(_req: NextRequest, { params }: Params) {
         // Ítem libre agregado en el editor de OC (no viene de un req). El
         // editor deja elegir su OT cuando la OC mezcla varias OTs.
         solo_para_oc: rep.solo_para_oc ?? false,
+        // El editor bloquea quitar ítems que ya tienen algo recibido.
+        cantidad_recibida: rep.cantidad_recibida,
         estado: rep.status_oc_codigo
           ? codeToLabel[rep.status_oc_codigo] ?? rep.status_oc_codigo
           : "Pendiente",

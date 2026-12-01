@@ -50,6 +50,8 @@ interface ItemRow {
   _ot_key: string | null;
   // Ítem libre agregado en este editor (no viene de un requerimiento).
   _libre: boolean;
+  // Cantidad ya recibida: si es > 0 no se puede quitar de la OC.
+  _recibido: number;
   _deleted?: boolean;
 }
 
@@ -93,6 +95,7 @@ interface CompraData {
     orden_trabajo?: { id: number; ot: number | string | null; tipo_codigo: string | null } | null;
     orden_trabajo_interna?: { id: number; ot: number | string | null } | null;
     solo_para_oc?: boolean | null;
+    cantidad_recibida?: number | string | null;
   }>;
 }
 
@@ -188,6 +191,7 @@ export default function EditarOCPage() {
           : it.orden_trabajo_interna?.id != null ? `I${it.orden_trabajo_interna.id}`
           : null,
         _libre: it.solo_para_oc === true,
+        _recibido: Number(it.cantidad_recibida ?? 0),
       }));
       setRows(mapped);
       setOriginalRowsHash(JSON.stringify(mapped));
@@ -281,6 +285,7 @@ export default function EditarOCPage() {
         _ot_codigo: otHeredada,
         _ot_key: ocMultiOT ? null : (unica?.value ?? null),
         _libre: true,
+        _recibido: 0,
       },
     ]);
   };
@@ -387,6 +392,7 @@ export default function EditarOCPage() {
       ...aImportar.map((it): ItemRow => ({
         _ot_key: otKeyHeredada,
         _libre: true,
+        _recibido: 0,
         _localId: genLocalId(),
         id: null,
         material_id: it.material_id,
@@ -670,9 +676,15 @@ export default function EditarOCPage() {
                 onClick={() => moveRow(r._localId, "down")}
               />
             </Tooltip>
-            <Popconfirm title="¿Eliminar este item?" onConfirm={() => deleteRow(r._localId)} okType="danger" okText="Eliminar">
-              <Button type="text" danger icon={<DeleteOutlined />} size="small" />
-            </Popconfirm>
+            {(r._recibido ?? 0) > 0 ? (
+              <Tooltip title={`Ya tiene ${r._recibido} recibido(s): no se puede quitar de la OC`}>
+                <Button type="text" danger icon={<DeleteOutlined />} size="small" disabled />
+              </Tooltip>
+            ) : (
+              <Popconfirm title="¿Eliminar este item?" onConfirm={() => deleteRow(r._localId)} okType="danger" okText="Eliminar">
+                <Button type="text" danger icon={<DeleteOutlined />} size="small" />
+              </Popconfirm>
+            )}
           </Space>
         );
       },
