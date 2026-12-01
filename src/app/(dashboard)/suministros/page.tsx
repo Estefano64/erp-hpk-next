@@ -235,7 +235,7 @@ function TabCatalogo() {
           ]}
         />
         <Tooltip title="Ir a movimientos para registrar entrada/salida con más opciones">
-          <Button icon={<ArrowDownOutlined />} onClick={() => router.push("/movimientos")}>
+          <Button icon={<ArrowDownOutlined />} onClick={() => router.push("/inventario?tab=manual")}>
             Movimientos
           </Button>
         </Tooltip>

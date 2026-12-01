@@ -213,8 +213,9 @@ function buildMenuItems(tecnicoRestringido: boolean): MenuProps["items"] {
           key: "log-almacen-repuestos",
           label: "Almacén de repuestos",
           children: [
-            { key: "/movimientos", label: linkLabel("/movimientos", "Movimiento de repuestos") },
-            { key: "/stock", label: linkLabel("/stock", "Inventario de stock") },
+            // Stock + Movimientos + Salida/Manual juntos, con kárdex por
+            // material (2026-12-01). /stock y /movimientos redirigen acá.
+            { key: "/inventario", label: linkLabel("/inventario", "Inventario y movimientos") },
             // "Inventario no catalogado" se removió del menú: la misma vista
             // se accede desde /stock con el filtro "No catalogado". La ruta
             // /stock/no-catalogados sigue funcionando por URL directa.

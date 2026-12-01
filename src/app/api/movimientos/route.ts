@@ -29,7 +29,9 @@ export async function GET(req: NextRequest) {
           : {}),
       },
       orderBy: [{ fecha_movimiento: "desc" }, { id: "desc" }],
-      take: 500,
+      // Kárdex de un material: todos. Listado general: antes cortaba en 500
+      // sin avisar (se perdían los movimientos viejos).
+      ...(materialId ? {} : { take: 20000 }),
     });
 
     // Cargar materiales en batch

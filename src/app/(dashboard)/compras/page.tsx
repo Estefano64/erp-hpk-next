@@ -22,7 +22,7 @@ import {
   Upload,
   Select,
 } from "antd";
-import { TabIngresoPO } from "@/app/(dashboard)/movimientos/page";
+import { TabIngresoPO } from "@/components/modules/inventario/MovimientosTabs";
 import { OCAbiertasTab } from "@/app/(dashboard)/compras/oc-abiertas/page";
 import {
   SearchOutlined,
