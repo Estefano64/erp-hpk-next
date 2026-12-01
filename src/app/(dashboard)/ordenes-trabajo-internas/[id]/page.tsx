@@ -563,7 +563,8 @@ export default function OTInternaDetallePage() {
                 value={otStatusFS ?? undefined}
                 onChange={(v) => setOtStatusFS(v ?? null)}
                 options={otStatuses.map((s) => ({ value: s.codigo, label: s.nombre }))}
-                allowClear
+                // Sin "x": el OT Status no puede quedar vacío (OI006126 quedó así
+                // el 29/09 y desapareció del filtro "Abierta").
               />
             </Col>
             <Col xs={24} md={8}>
