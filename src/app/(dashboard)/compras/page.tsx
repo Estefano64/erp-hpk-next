@@ -30,6 +30,7 @@ import {
   EyeOutlined,
   EditOutlined,
   DeleteOutlined,
+  StopOutlined,
   UnorderedListOutlined,
   ShoppingCartOutlined,
   ClockCircleOutlined,
@@ -66,6 +67,8 @@ import {
 import { Popover, Divider } from "antd";
 import { brand } from "@/lib/theme";
 import { useEscrituraApi } from "@/lib/use-escritura";
+import { useSession } from "next-auth/react";
+import { rolesDesdeUser } from "@/lib/permisos";
 import dayjs from "dayjs";
 import CompraDetalleModal from "@/components/modules/compras/CompraDetalleModal";
 import { ExportarExcelButton } from "@/components/ExportarExcelButton";
@@ -89,6 +92,9 @@ interface Compra {
   fecha_entrega_esperada: string | null;
   fecha_entrega_real: string | null;
   estado: string;
+  // Código real del estado: la etiqueta "En Proceso" también cubre INCOMPLETO
+  // (ya recibido en parte), que NO se puede anular.
+  status_oc_codigo?: string | null;
   subtotal: number;
   impuesto: number;
   total: number;
@@ -139,6 +145,11 @@ export default function ComprasPage() {
   // Editar/eliminar OCs es de logística (misma matriz que el servidor);
   // producción/contabilidad/etc. ven el listado en solo-lectura.
   const esLogistica = useEscrituraApi("/api/compras", "POST");
+  // Anular una OC ya aceptada (En Proceso): admin, gerencia o logística
+  // (el servidor valida lo mismo).
+  const { data: session } = useSession();
+  const puedeAnularEnProceso = rolesDesdeUser(session?.user as { roles?: string[] } | undefined)
+    .some((r) => r === "admin" || r === "gerencia" || r === "logistica");
 
   const [data, setData] = useState<Compra[]>([]);
   const [loading, setLoading] = useState(false);
@@ -210,8 +221,8 @@ export default function ComprasPage() {
               en el historial.
             </Text>
             <Text type="secondary" style={{ display: "block", marginTop: 8, fontSize: 12 }}>
-              Andá a <b>Aprobaciones</b> y usá el botón <b>Rechazar</b> en la OC,
-              o entrá al detalle de la OC y elegí <b>Anular</b>.
+              Si está <b>En Proceso</b> (aceptada y sin recibir), usá el botón
+              <b> Anular OC</b> (ícono rojo) en la columna Acciones.
             </Text>
           </div>
         ),
@@ -263,6 +274,61 @@ export default function ComprasPage() {
           // Siempre refrescar: el backend puede haber cambiado el estado aún
           // cuando la respuesta llegó mal. Esto evita ver la fila vieja
           // como "Pendiente" después de un soft-delete exitoso.
+          fetchData();
+        }
+      },
+    });
+  }
+
+  // Anula una OC aceptada que todavía no se recibió (PROCESO). Los
+  // requerimientos vuelven a "Listos para OC" para generar otra OC.
+  function handleAnular(r: Compra) {
+    let motivo = "";
+    modal.confirm({
+      title: `Anular OC ${r.numero_po}`,
+      width: 500,
+      content: (
+        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+          <Text style={{ fontSize: 12 }}>
+            La OC queda <b>Cancelada</b> (con su historial). Sus requerimientos vuelven a
+            <b> Listos para OC</b> para comprarlos con otra OC; los ítems agregados solo en esta
+            OC se eliminan.
+          </Text>
+          <div>
+            <Text style={{ fontSize: 12 }}>Motivo *</Text>
+            <Input.TextArea
+              rows={3}
+              maxLength={500}
+              showCount
+              placeholder="Ej. proveedor no puede atender, cambio de proveedor, error en la OC"
+              onChange={(e) => { motivo = e.target.value; }}
+              style={{ marginTop: 4 }}
+            />
+          </div>
+        </div>
+      ),
+      okText: "Anular OC",
+      okButtonProps: { danger: true },
+      cancelText: "Volver",
+      onOk: async () => {
+        const txt = motivo.trim();
+        if (!txt) {
+          message.warning("Escribí el motivo de la anulación.");
+          throw new Error("motivo");
+        }
+        try {
+          const res = await fetch(`/api/compras/${r.id}/anular`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ motivo: txt }),
+          });
+          const json = await res.json().catch(() => ({} as { error?: string }));
+          if (!res.ok) throw new Error(json.error || `Error al anular (HTTP ${res.status})`);
+          message.success(`OC ${r.numero_po} anulada; sus requerimientos quedaron listos para otra OC.`);
+        } catch (err: unknown) {
+          message.error(err instanceof Error ? err.message : "Error al anular");
+          throw err;
+        } finally {
           fetchData();
         }
       },
@@ -921,6 +987,11 @@ export default function ComprasPage() {
               >
                 <Button type="text" icon={<CheckOutlined style={{ color: "#52c41a" }} />} />
               </Popconfirm>
+            </Tooltip>
+          )}
+          {puedeAnularEnProceso && r.status_oc_codigo === "PROCESO" && (
+            <Tooltip title="Anular OC (aceptada, todavía sin recibir)">
+              <Button type="text" danger icon={<StopOutlined />} onClick={() => handleAnular(r)} />
             </Tooltip>
           )}
           {esLogistica && r.estado === "Pendiente" && (

@@ -21,6 +21,10 @@ type Params = { params: Promise<{ id: string }> };
 //   - status_oc_codigo de los OTRepuestos vinculados (po_id = this.id) → "ANULADO"
 //   - Entrada en OTHistorial por cada OT afectada (externa + interna).
 const ESTADOS_ANULABLES = new Set(["PEND_OC", "PROCESO"]);
+// Anular una OC ya ACEPTADA (PROCESO) es cancelar una compra en curso: solo
+// estos roles. Rechazar una PEND_OC sigue abierto a los aprobadores
+// (/aprobaciones), que no siempre son logística.
+const ROLES_ANULAR_EN_PROCESO = ["admin", "gerencia", "logistica"];
 
 export async function POST(req: NextRequest, { params }: Params) {
   try {
@@ -42,10 +46,16 @@ export async function POST(req: NextRequest, { params }: Params) {
     const result = await prisma.$transaction(async (tx) => {
       const compra = await tx.compra.findUnique({
         where: { id: compraId },
-        select: { id: true, numero_po: true, status_oc_codigo: true },
+        select: { id: true, numero_po: true, status_oc_codigo: true, observaciones: true },
       });
       if (!compra) {
         throw Object.assign(new Error("Compra no encontrada"), { status: 404 });
+      }
+      if (compra?.status_oc_codigo === "PROCESO") {
+        const roles = (token.roles as string[] | undefined) ?? [];
+        if (!roles.some((r) => ROLES_ANULAR_EN_PROCESO.includes(r))) {
+          throw Object.assign(new Error("Solo admin, gerencia o logística pueden anular una OC ya aceptada (En Proceso)."), { status: 403 });
+        }
       }
       if (!compra.status_oc_codigo || !ESTADOS_ANULABLES.has(compra.status_oc_codigo)) {
         throw Object.assign(
@@ -71,14 +81,29 @@ export async function POST(req: NextRequest, { params }: Params) {
 
       // Anular la OC. Persistimos también descripción + detalle de
       // aprobación (los 3 campos del modal de rechazo).
+      // Registro permanente de la anulación en la propia OC (columna
+      // Comentarios de /compras y su Excel): quién, cuándo y por qué.
+      const cuando = new Date().toLocaleString("es-PE", {
+        timeZone: "America/Lima", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+      });
+      const lineaAnulacion = `ANULADA por ${usuario} el ${cuando}${motivo ? ` — Motivo: ${motivo}` : ""}`;
+      const observaciones = compra.observaciones ? `${compra.observaciones}
+${lineaAnulacion}` : lineaAnulacion;
+      // OC ya ACEPTADA (PROCESO): se conservan quién la aprobó y su comentario
+      // (antes se pisaban con los de quien anula y se perdía el aprobador).
+      // OC PENDIENTE: el rechazo ES la decisión de aprobación → va ahí.
+      const eraAceptada = compra.status_oc_codigo === "PROCESO";
       const actualizada = await tx.compra.update({
         where: { id: compraId },
         data: {
           status_oc_codigo: "ANULADO",
-          usuario_aprueba: usuario,
-          comentario_aprobacion: motivo || null,
-          descripcion_aprobacion: descripcionAprob || null,
-          detalle_aprobacion: detalleAprob || null,
+          observaciones,
+          ...(eraAceptada ? {} : {
+            usuario_aprueba: usuario,
+            comentario_aprobacion: motivo || null,
+            descripcion_aprobacion: descripcionAprob || null,
+            detalle_aprobacion: detalleAprob || null,
+          }),
         },
       });
       // Liberar los reqs vinculados — MISMA liberación que el DELETE de
@@ -117,6 +142,8 @@ export async function POST(req: NextRequest, { params }: Params) {
         po_id: compraId,
         numero_po: compra.numero_po,
         accion: "ANULAR_OC",
+        anulado_por: usuario,
+        estado_previo: compra.status_oc_codigo,
         motivo: motivo || null,
         descripcion: descripcionAprob || null,
         detalle: detalleAprob || null,
