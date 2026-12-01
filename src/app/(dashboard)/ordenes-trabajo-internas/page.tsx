@@ -186,7 +186,11 @@ export default function OrdenesTrabajoInternasPage() {
   // Estado
   const [rows, setRows] = useState<OTInternaRow[]>([]);
   const [verInactivas, setVerInactivas] = usePersistedState<boolean>("oti-list-ver-inactivas", false);
-  const [total, setTotal] = useState(0);
+  const [, setTotal] = useState(0);
+  // Filas que quedan tras los filtros de columna (para el conteo y el Excel).
+  const [vistaTabla, setVistaTabla] = useState<OTInternaRow[] | null>(null);
+  // Datos nuevos: la tabla vuelve a calcular su vista en el próximo cambio.
+  useEffect(() => { setVistaTabla(null); }, [rows]);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGINATION_PAGE_SIZE);
@@ -316,10 +320,10 @@ export default function OrdenesTrabajoInternasPage() {
     const controller = abortable.start();
     setLoading(true);
     try {
-      const params = new URLSearchParams({
-        page: String(page),
-        limit: String(pageSize),
-      });
+      // Se traen TODAS (son pocas: ~90) y se pagina en pantalla. Antes se
+      // paginaba en el servidor y los filtros de columna (embudo) solo
+      // filtraban la página visible, con opciones sacadas solo de esa página.
+      const params = new URLSearchParams({ page: "1", limit: "10000" });
       if (search) params.set("search", search);
       if (filterTipo) params.set("tipo", filterTipo);
       if (filterEquipo) params.set("equipo", filterEquipo);
@@ -339,7 +343,7 @@ export default function OrdenesTrabajoInternasPage() {
     } finally {
       if (abortable.isCurrent(controller)) setLoading(false);
     }
-  }, [page, pageSize, search, filterTipo, filterEquipo, filterCreador, verInactivas, abortable]);
+  }, [search, filterTipo, filterEquipo, filterCreador, verInactivas, abortable]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -851,6 +855,8 @@ export default function OrdenesTrabajoInternasPage() {
               para que "Respetar layout actual de la tabla" pueda matchearlas. */}
           <ExportarExcelButton<OTInternaRow>
             endpoint="/api/ordenes-trabajo-internas"
+            // Con "Usar filtros actuales": baja lo que se ve (filtros de columna incluidos).
+            currentRows={vistaTabla ?? rows}
             filename="OTs-Internas"
             sheetName="OTs Internas"
             tablaLayout={{ orden: ordenColumnas ?? undefined, ocultas }}
@@ -1008,7 +1014,8 @@ export default function OrdenesTrabajoInternasPage() {
           })}
           // Capturamos el cambio del filtro ot_status para persistirlo. Otros
           // filtros (in-memory de AntD) no necesitan estado controlado.
-          onChange={(_p, filters) => {
+          onChange={(_p, filters, _s, extra) => {
+            setVistaTabla(extra.currentDataSource as OTInternaRow[]);
             const next = filters?.ot_status ?? null;
             setOtStatusFilter(next as string[] | null);
             const cre = (filters?.usuario_crea as string[] | null) ?? null;
@@ -1020,7 +1027,7 @@ export default function OrdenesTrabajoInternasPage() {
           pagination={paginacionEstandar({
             current: page,
             pageSize,
-            total,
+            total: (vistaTabla ?? rows).length,
             onChange: (p, s) => { setPage(p); setPageSize(s); },
             label: "OTs internas",
           })}
