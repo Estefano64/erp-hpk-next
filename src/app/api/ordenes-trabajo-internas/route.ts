@@ -182,6 +182,17 @@ export async function GET(req: NextRequest) {
 // Campos mínimos requeridos:
 //   tipo_ot_interna_codigo, descripcion, y al menos uno de (area_taller | equipo_codigo).
 //   area_taller es el flujo nuevo (preferido). equipo_codigo queda para compat.
+// Fechas planificadas OBLIGATORIAS en una OT interna (pedido 2026-12-01):
+// sin ellas la OT no aparece bien en el plan y se pierde el control.
+function validarFechasPlan(inicio: unknown, fin: unknown): string | null {
+  const ini = inicio ? new Date(String(inicio)) : null;
+  const f = fin ? new Date(String(fin)) : null;
+  if (!ini || isNaN(ini.getTime())) return "El inicio planificado es obligatorio.";
+  if (!f || isNaN(f.getTime())) return "El fin planificado es obligatorio.";
+  if (f.getTime() < ini.getTime()) return "El fin planificado no puede ser anterior al inicio.";
+  return null;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -192,6 +203,8 @@ export async function POST(req: NextRequest) {
     if (!body.descripcion || typeof body.descripcion !== "string" || !body.descripcion.trim()) {
       return NextResponse.json({ error: "descripcion es requerida" }, { status: 400 });
     }
+    const errFechas = validarFechasPlan(body.fecha_inicio_plan, body.fecha_fin_plan);
+    if (errFechas) return NextResponse.json({ error: errFechas }, { status: 400 });
 
     const usuarioCrea = (await getAuditUser(req)) ?? "sistema";
 

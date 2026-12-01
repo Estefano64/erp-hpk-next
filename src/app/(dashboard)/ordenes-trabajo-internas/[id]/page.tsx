@@ -993,12 +993,23 @@ function DetalleTab({ ot, editing, form, catalogos, onDirty }: {
         <SectionTitle>Fechas</SectionTitle>
         <Row gutter={[16, 12]}>
           <Col xs={12} md={6}>
-            <Form.Item name="fecha_inicio_plan" label="Inicio Planificado" style={{ marginBottom: 0 }}>
+            <Form.Item name="fecha_inicio_plan" label="Inicio Planificado" style={{ marginBottom: 0 }}
+              rules={[{ required: true, message: "Obligatorio" }]}>
               <DatePicker showTime format="DD/MM/YY HH:mm" style={{ width: "100%" }} />
             </Form.Item>
           </Col>
           <Col xs={12} md={6}>
-            <Form.Item name="fecha_fin_plan" label="Fin Planificado" style={{ marginBottom: 0 }}>
+            <Form.Item name="fecha_fin_plan" label="Fin Planificado" style={{ marginBottom: 0 }}
+              dependencies={["fecha_inicio_plan"]}
+              rules={[
+                { required: true, message: "Obligatorio" },
+                ({ getFieldValue }) => ({
+                  validator(_, v) {
+                    const ini = getFieldValue("fecha_inicio_plan");
+                    return !v || !ini || !v.isBefore(ini) ? Promise.resolve() : Promise.reject(new Error("No puede ser antes del inicio"));
+                  },
+                }),
+              ]}>
               <DatePicker showTime format="DD/MM/YY HH:mm" style={{ width: "100%" }} />
             </Form.Item>
           </Col>

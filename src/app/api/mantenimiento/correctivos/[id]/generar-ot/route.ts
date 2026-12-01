@@ -15,6 +15,17 @@ import { parseInt4Safe } from "@/lib/ot-formato";
 //   - planta_codigo
 //   - fecha_inicio_plan / fecha_fin_plan
 //   - comentarios
+// Fechas planificadas OBLIGATORIAS en una OT interna (pedido 2026-12-01):
+// sin ellas la OT no aparece bien en el plan y se pierde el control.
+function validarFechasPlan(inicio: unknown, fin: unknown): string | null {
+  const ini = inicio ? new Date(String(inicio)) : null;
+  const f = fin ? new Date(String(fin)) : null;
+  if (!ini || isNaN(ini.getTime())) return "El inicio planificado es obligatorio.";
+  if (!f || isNaN(f.getTime())) return "El fin planificado es obligatorio.";
+  if (f.getTime() < ini.getTime()) return "El fin planificado no puede ser anterior al inicio.";
+  return null;
+}
+
 export async function POST(
   req: NextRequest,
   ctx: { params: Promise<{ id: string }> },
@@ -32,6 +43,8 @@ export async function POST(
       );
     }
     const body = await req.json().catch(() => ({}));
+    const errFechas = validarFechasPlan(body.fecha_inicio_plan, body.fecha_fin_plan);
+    if (errFechas) return NextResponse.json({ error: errFechas }, { status: 400 });
     const usuario = (await getAuditUser(req)) ?? "sistema";
 
     const reporte = await prisma.reporteCorrectivo.findUnique({

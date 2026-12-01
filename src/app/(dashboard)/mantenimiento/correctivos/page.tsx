@@ -4,8 +4,9 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import {
   Typography, Table, Button, Input, Select, Space, Tag, Modal, Form,
-  Row, Col, Card, App, Popconfirm, Tooltip, Drawer,
+  Row, Col, Card, App, Popconfirm, Tooltip, Drawer, DatePicker,
 } from "antd";
+import type { Dayjs } from "dayjs";
 import {
   ToolOutlined, PlusOutlined, ReloadOutlined, SearchOutlined,
   EditOutlined, EyeOutlined, FilePdfOutlined, DeleteOutlined,
@@ -236,6 +237,9 @@ export default function CorrectivosPage() {
           area_taller: values.area_taller || null,
           prioridad_atencion_codigo: values.prioridad_atencion_codigo || null,
           asignado_a: values.asignado_a || null,
+          // Fechas planificadas: obligatorias en toda OT interna.
+          fecha_inicio_plan: (values.fecha_inicio_plan as Dayjs).toISOString(),
+          fecha_fin_plan: (values.fecha_fin_plan as Dayjs).toISOString(),
         }),
       });
       const json = await res.json();
@@ -684,6 +688,29 @@ export default function CorrectivosPage() {
                 <Col xs={24} md={12}>
                   <Form.Item name="asignado_a" label="Asignado a">
                     <Input placeholder="Operario responsable" />
+                  </Form.Item>
+                </Col>
+              </Row>
+              <Row gutter={12}>
+                <Col xs={24} md={12}>
+                  <Form.Item name="fecha_inicio_plan" label="Inicio planificado"
+                    rules={[{ required: true, message: "Obligatorio" }]}>
+                    <DatePicker showTime format="DD/MM/YY HH:mm" style={{ width: "100%" }} />
+                  </Form.Item>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Form.Item name="fecha_fin_plan" label="Fin planificado"
+                    dependencies={["fecha_inicio_plan"]}
+                    rules={[
+                      { required: true, message: "Obligatorio" },
+                      ({ getFieldValue }) => ({
+                        validator(_, v: Dayjs | undefined) {
+                          const ini = getFieldValue("fecha_inicio_plan") as Dayjs | undefined;
+                          return !v || !ini || !v.isBefore(ini) ? Promise.resolve() : Promise.reject(new Error("No puede ser antes del inicio"));
+                        },
+                      }),
+                    ]}>
+                    <DatePicker showTime format="DD/MM/YY HH:mm" style={{ width: "100%" }} />
                   </Form.Item>
                 </Col>
               </Row>

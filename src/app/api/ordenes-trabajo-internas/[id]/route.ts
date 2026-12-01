@@ -82,6 +82,14 @@ export async function PUT(req: NextRequest, { params }: Params) {
     for (const k of editable) {
       if (k in body) data[k] = body[k] === "" ? null : body[k];
     }
+    // El OT Status nunca queda vacío: un null/"" se ignora (la OT conserva el
+    // suyo). Una OT sin estado no salía en el filtro "Abierta" del listado pero
+    // sí contaba como abierta en el dashboard (OI006126, vaciada el 29/09).
+    if ("ot_status_codigo" in data && !data.ot_status_codigo) delete data.ot_status_codigo;
+    // Fechas planificadas obligatorias: no se pueden borrar al editar.
+    if (("fecha_inicio_plan" in data && !data.fecha_inicio_plan) || ("fecha_fin_plan" in data && !data.fecha_fin_plan)) {
+      return NextResponse.json({ error: "Las fechas planificadas (inicio y fin) son obligatorias; no se pueden dejar vacías." }, { status: 400 });
+    }
     // Fechas requieren conversión manual.
     for (const k of ["fecha_inicio_plan", "fecha_fin_plan", "fecha_inicio_real", "fecha_fin_real", "fecha_cierre"] as const) {
       if (k in body) data[k] = body[k] ? new Date(body[k]) : null;
