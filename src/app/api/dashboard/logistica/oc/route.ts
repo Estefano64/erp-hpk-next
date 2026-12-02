@@ -13,7 +13,7 @@
 //   {
 //     kpis: { colocadas, costo: {usd,sol}, ticket: {usd,sol} },
 //     estado: { recibidas, enProceso, pendientes, anuladas },
-//     topProveedores: [{ nombre, usd, sol }, ...],   // top 10; la UI ordena por la moneda elegida
+//     topProveedores: [{ nombre, usd, sol }, ...],   // todos; la UI ordena por la moneda elegida
 //     porMesCantidad: number[12],
 //     porMesCosto: { usd: number[12], sol: number[12] },
 //     porTiempo: number[5],   // [Mismo día, 1-2d, 3-5d, 6-10d, +10d] desde apr. del primer req hasta crear OC
@@ -134,8 +134,9 @@ export async function GET(req: NextRequest) {
       sumarMonto(provTotales[nombre], t, c.moneda_codigo);
     }
     const topProveedores = Object.entries(provTotales)
+      // Todos (la UI muestra 5 y deja desplazar para ver el resto). Antes
+      // cortaba en 10 ordenando por la moneda mayor.
       .sort((a, b) => Math.max(b[1].usd, b[1].sol) - Math.max(a[1].usd, a[1].sol))
-      .slice(0, 10)
       .map(([nombre, m]) => ({ nombre, usd: m.usd, sol: m.sol }));
 
     // ── Por mes (12 valores) — del año, ignora modo ──────────────────

@@ -130,6 +130,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
     type Item = RepItem;
     const subtotal = Number(compra.subtotal || 0);
     const descuento = Number(compra.descuento || 0);
+    // "Otros" (flete, gastos, etc.): suma al total; antes no se mostraba y
+    // el TOTAL no cuadraba con Subtotal - Descuento + IGV.
+    const otros = Number(compra.otros || 0);
     const igv = Number(compra.impuesto || 0);
     const total = Number(compra.total || 0);
     // Si la OC está marcada como exonerada de IGV, no mostramos la línea de
@@ -529,6 +532,11 @@ export async function GET(_req: NextRequest, { params }: Params) {
       <td class="lbl">Descuento</td>
       <td class="val">${moneda} ${descuento.toFixed(2)}</td>
     </tr>
+    ${otros !== 0 ? `
+    <tr>
+      <td class="lbl">Otros</td>
+      <td class="val">${moneda} ${otros.toFixed(2)}</td>
+    </tr>` : ""}
     ${aplicaIgv ? `
     <tr>
       <td class="lbl">IGV (18%)</td>

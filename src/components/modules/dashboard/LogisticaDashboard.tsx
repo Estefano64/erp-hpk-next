@@ -581,7 +581,7 @@ function SeccionOC({
   const topProv = useMemo(() => {
     const arr = (data?.topProveedores ?? []).filter((p) => p[monedaSel] > 0);
     arr.sort((a, b) => b[monedaSel] - a[monedaSel]);
-    return arr.slice(0, 5);
+    return arr;
   }, [data?.topProveedores, monedaSel]);
 
   const COLORS_TIEMPO = ["#1D9E75", "#97C459", "#EF9F27", "#E24B4A", "#791F1F"];
@@ -730,11 +730,16 @@ function SeccionOC({
               </Card>
             </Col>
             <Col xs={24} md={12}>
-              <Card title={`Top 5 proveedores por monto (${monedaSel === "usd" ? "USD" : "S/"})`} size="small">
+              <Card
+                title={`Proveedores por monto (${monedaSel === "usd" ? "USD" : "S/"})`}
+                extra={topProv.length > 5 && <span style={{ fontSize: 11, color: brand.textSecondary }}>{topProv.length} proveedores · desplazá para ver más</span>}
+                size="small"
+              >
                 {topProv.length === 0 ? (
                   <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={`Sin OCs en ${monedaSel === "usd" ? "dólares" : "soles"} en el rango`} />
                 ) : (
-                  <div>
+                  // Se ven 5 filas; el resto con scroll dentro de la tarjeta.
+                  <div style={{ maxHeight: 182, overflowY: "auto", paddingRight: 4 }}>
                     {topProv.map((p, i) => {
                       const otro = monedaSel === "usd" ? p.sol : p.usd;
                       return (
