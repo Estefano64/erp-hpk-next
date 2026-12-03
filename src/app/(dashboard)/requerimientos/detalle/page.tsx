@@ -537,6 +537,10 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
   // se usa la cantidad original del requerimiento. Permite ajustar al alza
   // (ej: comprar más para stock) o a la baja sin tocar el req base.
   const [cantidadesModal, setCantidadesModal] = useState<Record<number, number>>({});
+  // Ítems con cantidad en la OC menor a la pedida donde logística marcó
+  // "Dejar el resto pendiente" (por defecto desmarcado: muchas veces el resto
+  // va como ítems libres o llega por otra vía — ej. Pruebas Baker).
+  const [saldosPendientesModal, setSaldosPendientesModal] = useState<number[]>([]);
   // Descripciones editadas por item (id_requerimiento → descripcion). Si no
   // hay entrada, se mantiene la descripción original del req. Espejo del
   // editor /compras/[id]/editar, donde se permite ajustar el texto que va
@@ -1086,6 +1090,7 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
     }
     setPreciosModal(precios);
     setCantidadesModal(cantidades);
+    setSaldosPendientesModal([]);
     setFechasItemsModal(fechas);
     setDescripcionesModal(descripciones);
     setItemsLibresModal([]);
@@ -1240,6 +1245,12 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
           otros: otrosModal || 0,
           otros_signo: otrosSignoModal,
           cantidades_override: cantidadesOverride,
+          // Solo los que siguen con menos cantidad que la pedida.
+          saldos_pendientes: saldosPendientesModal.filter((id) => {
+            const rr = selectedRecords.find((x) => x.id === id);
+            const c = cantidadesOverride[String(id)];
+            return rr != null && c != null && c < Number(rr.cantidad ?? 0) - 0.0001;
+          }),
           fechas_override: fechasOverride,
           descripciones_override: descripcionesOverride,
           // Items libres del editor — se persisten como OTRepuesto
@@ -3542,10 +3553,13 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
                 },
               },
               {
-                title: "Cant.", key: "cant", width: 110, align: "right",
+                title: "Cant.", key: "cant", width: 130, align: "right",
                 render: (_, r: Requerimiento) => {
                   const cant = cantidadesModal[r.id] ?? Number(r.cantidad ?? 0);
+                  const pedida = Number(r.cantidad ?? 0);
+                  const saldo = Math.round((pedida - cant) * 100) / 100;
                   return (
+                    <div>
                     <Space.Compact size="small" style={{ width: "100%" }}>
                       <InputNumber
                         size="small"
@@ -3559,6 +3573,24 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
                         }
                       />
                     </Space.Compact>
+                    {/* Menos que lo pedido: avisar y ofrecer dejar el saldo
+                        pendiente (si no, el resto se da por atendido). */}
+                    {cant > 0 && saldo > 0.0001 && (
+                      <div style={{ textAlign: "left", fontSize: 11, marginTop: 2, lineHeight: 1.3 }}>
+                        <Text type="warning" style={{ fontSize: 11 }}>⚠️ Pedido {pedida}, en esta OC {cant}.</Text>
+                        <Checkbox
+                          style={{ fontSize: 11 }}
+                          checked={saldosPendientesModal.includes(r.id)}
+                          onChange={(e) =>
+                            setSaldosPendientesModal((prev) =>
+                              e.target.checked ? [...prev, r.id] : prev.filter((x) => x !== r.id))
+                          }
+                        >
+                          Dejar las {saldo} restantes pendientes
+                        </Checkbox>
+                      </div>
+                    )}
+                    </div>
                   );
                 },
               },

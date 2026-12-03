@@ -7,6 +7,7 @@ import { parseDateOnly, hoyEnLima } from "@/lib/dates";
 import { getAuditUser } from "@/lib/audit";
 import { recalcularRecursosStatusOT, recalcularRecursosStatusOTInterna } from "@/lib/recursos-ot";
 import { alinearSeguimientoConOC } from "@/lib/servicios-externos-acciones";
+import { dejarSaldoPendiente } from "@/lib/saldo-pendiente";
 
 const Schema = z.object({
   repuesto_ids: z.array(z.coerce.number().int().positive()).min(1),
@@ -43,6 +44,11 @@ const Schema = z.object({
   // la cantidad original del req. Permite ajustar al alza/baja en el momento
   // de comprar sin modificar el req base.
   cantidades_override: z.record(z.string(), z.coerce.number().min(0.0001)).optional(),
+  // Ítems cuya cantidad en la OC es MENOR a la pedida y logística marcó
+  // "Dejar el resto pendiente": el saldo pasa a un ítem nuevo del mismo
+  // requerimiento, aprobado y sin OC (mismo efecto que las tijeras "Dividir",
+  // pero al generar la OC). Pedido 2026-12-04.
+  saldos_pendientes: z.array(z.coerce.number().int().positive()).optional(),
   // Fechas de entrega override por OTRepuesto.id → ISO date (YYYY-MM-DD).
   // Si no viene para un item, se usa la fecha_entrega_esperada global.
   fechas_override: z.record(z.string(), z.string()).optional(),
@@ -448,6 +454,19 @@ export async function POST(req: NextRequest) {
           where: { id },
           data: { oc_cantidad: new Prisma.Decimal(cant) },
         });
+      }
+      // Saldo pendiente: el ítem queda con lo que va en esta OC y el resto
+      // pasa a un ítem nuevo (clon del req tal como estaba ANTES de la OC:
+      // aprobado, sin OC, listo para otra OC).
+      const saldosCreados: string[] = [];
+      for (const idSaldo of new Set(d.saldos_pendientes ?? [])) {
+        const rep = repuestos.find((r) => r.id === idSaldo);
+        const cantOC = overrideCant[String(idSaldo)];
+        if (!rep || cantOC == null) continue;
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { orden_trabajo: _ot, orden_trabajo_interna: _oti, ...repBase } = rep;
+        const n = await dejarSaldoPendiente(tx, repBase, Number(cantOC), compra.numero_po, usuario);
+        if (n) saldosCreados.push(`${rep.nro_req}/${n.item_req} (${Number(n.cantidad)})`);
       }
       // Fechas de entrega override por item. Si vienen, pisan la fecha
       // global que se aplicó en el updateMany anterior — el updateMany usa
