@@ -1,6 +1,7 @@
 // Regla de acceso para el rol "técnico" (operario de taller).
 //
-// Un técnico restringido = tiene el rol "tecnico" pero NO "admin". Para ese
+// Un técnico restringido = tiene el rol "tecnico" y SOLO roles de taller
+// (técnico/evaluador; ver ROLES_TALLER). Para ese
 // usuario el ERP se reduce a su panel, sus tareas y los tickets; el resto de
 // apartados ni se muestran en el menú ni se pueden abrir por URL.
 //
@@ -24,9 +25,16 @@ export const RUTAS_TECNICO = [
   "/mantenimiento/correctivos",
 ] as const;
 
+// Roles "de taller": un técnico que solo tiene estos queda encerrado en su
+// panel. Si además tiene un rol de oficina (planner, producción, logística...)
+// se le aplican los permisos normales de sus roles (la matriz de
+// acceso-rutas.ts sigue decidiendo qué puede abrir). Caso que lo motivó
+// (2026-12-04): Luigui, técnico/evaluador y también planner/producción.
+const ROLES_TALLER = new Set(["tecnico", "evaluador"]);
+
 export function esTecnicoRestringido(roles: string[] | null | undefined): boolean {
   const r = roles ?? [];
-  return r.includes("tecnico") && !r.includes("admin");
+  return r.includes("tecnico") && r.every((x) => ROLES_TALLER.has(x));
 }
 
 export function rutaPermitidaTecnico(pathname: string): boolean {

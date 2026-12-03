@@ -5,6 +5,7 @@ import { Typography, Spin, Segmented } from "antd";
 import { useSession } from "next-auth/react";
 import dynamic from "next/dynamic";
 import TecnicoPanel from "@/components/modules/tecnico/TecnicoPanel";
+import { esTecnicoRestringido } from "@/lib/tecnico-acceso";
 
 // Dinámicos: los dashboards traen recharts (~150 KB). Cada usuario ve uno a la
 // vez, así que se cargan como chunk aparte en vez de ir en el bundle inicial.
@@ -49,7 +50,9 @@ export default function DashboardPage() {
   );
 
   const disponibles = useMemo<DashKey[]>(
-    () => (roles.includes("tecnico") ? [] : DASH_ORDEN),
+    // Técnico de taller (sin rol de oficina): solo su panel. Si además es
+    // planner/producción/etc., ve los dashboards de sus roles (2026-12-04).
+    () => (esTecnicoRestringido(roles) ? [] : DASH_ORDEN),
     [roles],
   );
 
@@ -74,7 +77,7 @@ export default function DashboardPage() {
   }
 
   // El técnico tiene un panel propio con sus tareas, ranking y rendimiento.
-  if (roles.includes("tecnico")) {
+  if (esTecnicoRestringido(roles)) {
     return <TecnicoPanel />;
   }
 
