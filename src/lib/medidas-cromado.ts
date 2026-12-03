@@ -143,12 +143,28 @@ export function piezasCromado(m: MedidasCromado): PiezaCromado[] {
   const out: PiezaCromado[] = [{ nombre: "Vástago", texto: vas.length ? vas.join(" · ") : null }];
   for (const e of [...(m.etapas ?? [])].sort((a, b) => a.n - b.n)) {
     const p: string[] = [];
-    if (e.dcro != null) p.push(`Ø cromo ${fmt(e.dcro, u)} ${u}`);
+    if (e.dcro != null && !diametroCromoCreible(e.dcro, e.dext)) {
+      // Número imposible (ej. OT 418626: 40.375 = la longitud, anotada en la
+      // casilla del Ø cromo de una pieza de Ø 10.5"). No se copia: se avisa
+      // para que corrijan la hoja; al guardarla la línea se actualiza sola.
+      p.push(`Ø cromo: revisar evaluación (se anotó ${fmt(e.dcro, u)} ${u})`);
+      if (e.dext != null) p.push(`Ø ext. ${fmt(e.dext, u)} ${u}`);
+    } else if (e.dcro != null) p.push(`Ø cromo ${fmt(e.dcro, u)} ${u}`);
     else if (e.dext != null) p.push(`Ø ${fmt(e.dext, u)} ${u} (Ø ext.)`);
     if (e.lcro != null) p.push(`L. cromo ${fmt(e.lcro, u)} ${u}`);
     out.push({ nombre: `Etapa ${e.n}`, texto: p.length ? p.join(" · ") : null });
   }
   return out;
+}
+
+/**
+ * ¿El Ø cromo (C) anotado es creíble? La superficie cromada de un cuerpo
+ * intermedio ES su exterior, así que C tiene que parecerse al Ø exterior (B)
+ * de la misma pieza (±20%). Sin B no hay con qué comparar: se acepta.
+ */
+export function diametroCromoCreible(dcro: number, dext: number | null): boolean {
+  if (dext == null || dext <= 0) return true;
+  return dcro >= dext * 0.8 && dcro <= dext * 1.2;
 }
 
 /** Pieza que el texto del SER ya indica (sin contar la línea automática). */
