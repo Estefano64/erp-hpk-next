@@ -67,6 +67,7 @@ import {
   PaperClipOutlined,
 } from "@ant-design/icons";
 import { brand } from "@/lib/theme";
+import { esServicioCromado, sugerenciaOCCromado } from "@/lib/medidas-cromado";
 import { puedeEscribirApi } from "@/lib/acceso-rutas";
 import { uploadToR2 } from "@/lib/r2-client";
 import { useResponsive, modalWidth } from "@/lib/responsive";
@@ -3503,16 +3504,42 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
                 // el texto que va al PDF de la OC. Persistido en
                 // OTRepuesto.oc_descripcion vía descripciones_override.
                 title: "Descripción", key: "desc",
-                render: (_, r: Requerimiento) => (
-                  <Input
-                    size="small"
-                    value={descripcionesModal[r.id] ?? ""}
-                    placeholder="Descripción para el PDF de la OC"
-                    onChange={(e) =>
-                      setDescripcionesModal((prev) => ({ ...prev, [r.id]: e.target.value }))
-                    }
-                  />
-                ),
+                render: (_, r: Requerimiento) => {
+                  // SER de cromado: sugerencia con la medida de la evaluación
+                  // (pieza + Ø x L). Solo se copia si logística aprieta "Usar";
+                  // después la puede editar (margen, formato del proveedor).
+                  const sug = esServicioCromado(r.tipo_codigo, r.descripcion) ? sugerenciaOCCromado(r.observaciones) : null;
+                  const actual = descripcionesModal[r.id] ?? "";
+                  return (
+                    <div>
+                      <Input
+                        size="small"
+                        value={actual}
+                        placeholder="Descripción para el PDF de la OC"
+                        onChange={(e) =>
+                          setDescripcionesModal((prev) => ({ ...prev, [r.id]: e.target.value }))
+                        }
+                      />
+                      {sug && (
+                        <div style={{ fontSize: 11, marginTop: 2, color: brand.textSecondary }}>
+                          💡 Según evaluación: <b>{sug}</b>{" "}
+                          {!actual.includes(sug) && (
+                            <a
+                              onClick={() =>
+                                setDescripcionesModal((prev) => ({
+                                  ...prev,
+                                  [r.id]: (prev[r.id] ?? "").trim() ? `${(prev[r.id] ?? "").trim()} ${sug}` : sug,
+                                }))
+                              }
+                            >
+                              Usar
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                },
               },
               {
                 title: "Cant.", key: "cant", width: 110, align: "right",

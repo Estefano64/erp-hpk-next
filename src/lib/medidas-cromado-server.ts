@@ -6,7 +6,10 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { PREFIJO_MODELO_EVALUACION, VAS } from "./evaluacion-campos";
-import { esServicioCromado, observacionesConMedidas, textoMedidasCromado, type MedidasCromado } from "./medidas-cromado";
+import {
+  esServicioCromado, observacionesConMedidas, textoMedidasCromado, piezasCromado, asignarPiezasCromado,
+  lineaPiezaCromado, observacionesConLinea, type MedidasCromado, type EtapaCromado,
+} from "./medidas-cromado";
 
 type Row = {
   id: number;
@@ -30,7 +33,8 @@ export async function medidasCromadoPorOt(otIds: number[]): Promise<Map<number, 
 
   const claveDiam = VAS.vas_dext.key;   // vas_dext → <p>_vas_dext_b1_x ...
   const claveLong = VAS.vas_lcro.key;   // vas_lcro → <p>_vas_lcro
-  const patron = `^t[0-9]+_(${claveDiam}_${VAS.vas_dext.sufijo}[0-9]+_[xy]|${claveLong})$`;
+  // + etapas de telescópico: Ø ext (B), Ø cromo (C) X/Y y longitud cromo (D).
+  const patron = `^t[0-9]+_(${claveDiam}_${VAS.vas_dext.sufijo}[0-9]+_[xy]|${claveLong}|etapa[0-9]+_(dext|dcro)_[xy]|etapa[0-9]+_lcro)$`;
 
   const rows = await prisma.$queryRaw<Row[]>`
     SELECT DISTINCT ON (e.ot_id)
@@ -58,13 +62,29 @@ export async function medidasCromadoPorOt(otIds: number[]): Promise<Map<number, 
     const ordenados = [...diametros].sort((a, b) => a - b);
     const mediana = ordenados.length ? ordenados[Math.floor(ordenados.length / 2)] : 0;
     const validos = diametros.filter((d) => d >= mediana * 0.8 && d <= mediana * 1.2);
-    if (validos.length === 0 && longitud == null) continue;
+    // Etapas (telescópico): el diámetro se toma de X (o Y si X está vacío).
+    const etapas: EtapaCromado[] = [];
+    if (r.modelo_evaluacion === "cil_telescopico") {
+      const nums = new Set<number>();
+      for (const k of Object.keys(m)) {
+        const e = k.match(/_etapa(\d+)_/);
+        if (e) nums.add(Number(e[1]));
+      }
+      for (const n of [...nums].sort((a, b) => a - b)) {
+        const xy = (campo: string) => num(m[`${p}_etapa${n}_${campo}_x`]) ?? num(m[`${p}_etapa${n}_${campo}_y`]);
+        const et = { n, dcro: xy("dcro"), dext: xy("dext"), lcro: num(m[`${p}_etapa${n}_lcro`]) };
+        if (et.dcro != null || et.dext != null || et.lcro != null) etapas.push(et);
+      }
+    }
+    const telescopico = r.modelo_evaluacion === "cil_telescopico";
+    if (validos.length === 0 && longitud == null && etapas.length === 0) continue;
     out.set(r.ot_id, {
       diametro_min: validos.length ? Math.min(...validos) : null,
       diametro_max: validos.length ? Math.max(...validos) : null,
       longitud_cromo: longitud,
       unidad: r.sistema_medicion === "Imperial" ? "in" : "mm",
       evaluacion_id: r.id,
+      ...(telescopico ? { telescopico, etapas } : {}),
     });
   }
   return out;
@@ -81,6 +101,8 @@ export async function medidasCromadoPorOt(otIds: number[]): Promise<Map<number, 
 export async function sincronizarObservacionesCromado(otId: number, usuario?: string | null): Promise<number> {
   try {
     if (!Number.isInteger(otId) || otId <= 0) return 0;
+    const mTel = (await medidasCromadoPorOt([otId])).get(otId);
+    if (mTel?.telescopico) return await sincronizarTelescopico(otId, mTel, usuario);
     const sers = await prisma.oTRepuesto.findMany({
       where: {
         ot_id: otId,
@@ -120,4 +142,52 @@ export async function sincronizarObservacionesCromado(otId: number, usuario?: st
     console.error("sincronizarObservacionesCromado error:", error);
     return 0;
   }
+}
+
+/**
+ * Telescópico (2026-12-03): cada SER de cromado es UNA pieza (vástago, etapa
+ * 1, etapa 2...) y lleva SOLO su medida, con el nombre de la pieza. Las piezas
+ * se reparten entre TODOS los SER de cromado vivos de la OT (también los
+ * aprobados o con OC, para no repetir una pieza que ya se pidió), pero solo se
+ * escribe en los editables sin OC (los aprobados no se tocan).
+ */
+async function sincronizarTelescopico(otId: number, m: MedidasCromado, usuario?: string | null): Promise<number> {
+  const todos = await prisma.oTRepuesto.findMany({
+    where: {
+      ot_id: otId,
+      tipo_codigo: "SER",
+      descripcion: { contains: "crom", mode: "insensitive" },
+      status_requerimiento_codigo: { notIn: ["ANULADO", "DESAPROBADO"] },
+    },
+    select: { id: true, tipo_codigo: true, descripcion: true, observaciones: true, po_id: true, status_requerimiento_codigo: true },
+    orderBy: { id: "asc" },
+  });
+  const sers = todos.filter((r) => esServicioCromado(r.tipo_codigo, r.descripcion));
+  if (sers.length === 0) return 0;
+  const asignacion = asignarPiezasCromado(sers, piezasCromado(m));
+  let n = 0;
+  const escritas: string[] = [];
+  for (const r of sers) {
+    const editable = r.po_id == null && (r.status_requerimiento_codigo === "BORRADOR" || r.status_requerimiento_codigo === "OBSERVADO");
+    if (!editable) continue;
+    const pieza = asignacion.get(r.id);
+    const linea = pieza ? lineaPiezaCromado(pieza) : null;
+    if (!linea) continue;
+    const nuevas = observacionesConLinea(r.observaciones, linea);
+    if (nuevas === r.observaciones) continue;
+    await prisma.oTRepuesto.update({ where: { id: r.id }, data: { observaciones: nuevas } });
+    escritas.push(`${pieza!.nombre}: ${pieza!.texto}`);
+    n++;
+  }
+  if (n > 0) {
+    await prisma.oTHistorial.create({
+      data: {
+        ot_id: otId,
+        tipo_operacion: "REQUERIMIENTO",
+        descripcion: `Medidas de la evaluación copiadas a ${n} servicio(s) de cromado (telescópico): ${escritas.join(" | ")}`,
+        usuario: usuario || "sistema",
+      },
+    });
+  }
+  return n;
 }

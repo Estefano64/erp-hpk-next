@@ -20,6 +20,30 @@ export interface MedidasCromado {
   /** "mm" | "in" según el sistema de medición de la evaluación. */
   unidad: string;
   evaluacion_id: number;
+  /**
+   * Cilindro TELESCÓPICO: medidas de cada etapa (cuerpo intermedio). Si hay
+   * etapas, cada SER de cromado es UNA pieza (vástago, etapa 1, etapa 2...) y
+   * lleva solo su medida — ver asignarPiezasCromado (2026-12-03).
+   */
+  etapas?: EtapaCromado[];
+  /** La evaluación es de un cilindro telescópico (tenga o no etapas medidas). */
+  telescopico?: boolean;
+}
+
+export interface EtapaCromado {
+  n: number;
+  /** Ø cromo (C) de la etapa, si se anotó. */
+  dcro: number | null;
+  /** Ø exterior (B): se usa si el Ø cromo está vacío. */
+  dext: number | null;
+  /** Longitud cromo (D). */
+  lcro: number | null;
+}
+
+/** Una pieza a cromar con su medida, lista para escribir. */
+export interface PiezaCromado {
+  nombre: string; // "Vástago" | "Etapa 1" | ...
+  texto: string | null; // "Ø 6.998 in · L. cromo 44.500 in"
 }
 
 /** ¿El SER es un servicio de cromado? Se detecta por la descripción. */
@@ -78,14 +102,112 @@ export const PREFIJO_LINEA_MEDIDAS = "Medidas evaluación:";
  * observaciones (no borra una línea previa: puede haberla editado alguien).
  */
 export function observacionesConMedidas(obs: string | null | undefined, m: MedidasCromado | null | undefined): string | null {
+  // Telescópico: la medida depende de qué pieza es cada SER; la reparte el
+  // servidor al guardar (asignarPiezasCromado). Acá no se pone nada.
+  if (m?.telescopico) return obs ?? null;
   const texto = textoMedidasCromado(m);
-  const actual = obs ?? "";
   if (!texto) return obs ?? null;
-  const linea = `${PREFIJO_LINEA_MEDIDAS} ${texto}`;
+  return observacionesConLinea(obs, `${PREFIJO_LINEA_MEDIDAS} ${texto}`);
+}
+
+/** Pone/reemplaza la línea "Medidas evaluación..." (con o sin pieza). */
+export function observacionesConLinea(obs: string | null | undefined, linea: string): string {
+  const actual = obs ?? "";
   const lineas = actual.split(/\r?\n/);
-  const idx = lineas.findIndex((l) => l.trim().startsWith(PREFIJO_LINEA_MEDIDAS));
+  const idx = lineas.findIndex((l) => esLineaMedidas(l));
   if (idx >= 0) lineas[idx] = linea;
   else if (actual.trim()) lineas.push(linea);
   else return linea;
   return lineas.join("\n");
+}
+
+const RAIZ_LINEA = "Medidas evaluación";
+function esLineaMedidas(l: string): boolean {
+  return l.trim().startsWith(RAIZ_LINEA);
+}
+
+// ── Telescópicos ─────────────────────────────────────────────────────────
+// Regla del taller: 2 SER de cromado = vástago + etapa 1; 3 = vástago +
+// etapa 1 + etapa 2 (y así). Los SER se llaman igual, así que se reparten en
+// orden; si el texto del SER ya dice la pieza ("Vástago", "Cuerpo intermedio
+// 2", "C1"...), se respeta.
+
+/** Piezas del cilindro con su medida: [Vástago, Etapa 1, Etapa 2, ...]. */
+export function piezasCromado(m: MedidasCromado): PiezaCromado[] {
+  const u = m.unidad;
+  const vas: string[] = [];
+  if (m.diametro_min != null && m.diametro_max != null) {
+    vas.push(`Ø ${m.diametro_min === m.diametro_max ? fmt(m.diametro_min, u) : `${fmt(m.diametro_min, u)}–${fmt(m.diametro_max, u)}`} ${u}`);
+  }
+  if (m.longitud_cromo != null) vas.push(`L. cromo ${fmt(m.longitud_cromo, u)} ${u}`);
+  const out: PiezaCromado[] = [{ nombre: "Vástago", texto: vas.length ? vas.join(" · ") : null }];
+  for (const e of [...(m.etapas ?? [])].sort((a, b) => a.n - b.n)) {
+    const p: string[] = [];
+    if (e.dcro != null) p.push(`Ø cromo ${fmt(e.dcro, u)} ${u}`);
+    else if (e.dext != null) p.push(`Ø ${fmt(e.dext, u)} ${u} (Ø ext.)`);
+    if (e.lcro != null) p.push(`L. cromo ${fmt(e.lcro, u)} ${u}`);
+    out.push({ nombre: `Etapa ${e.n}`, texto: p.length ? p.join(" · ") : null });
+  }
+  return out;
+}
+
+/** Pieza que el texto del SER ya indica (sin contar la línea automática). */
+export function piezaIndicada(descripcion: string | null | undefined, observaciones: string | null | undefined): string | null {
+  const t = `${descripcion ?? ""}\n${(observaciones ?? "").split(/\r?\n/).filter((l) => !esLineaMedidas(l)).join("\n")}`
+    .normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const m = t.match(/(?:cuerpo\s*intermedio|etapa|\bci|\bc)\s*-?\s*([1-9])\b/);
+  if (m) return `Etapa ${m[1]}`;
+  if (/cuerpo\s*intermedio/.test(t)) return "Etapa 1";
+  if (/vastago/.test(t.replace(/svc\s*cromado/g, ""))) return "Vástago";
+  return null;
+}
+
+/**
+ * Reparte las piezas entre los SER de cromado de la OT (ordenados como se
+ * crearon). Primero los que ya dicen su pieza; el resto, en orden, con las
+ * piezas que quedan. Devuelve id del SER → pieza (o null si sobran SER).
+ */
+export function asignarPiezasCromado(
+  sers: { id: number; descripcion?: string | null; observaciones?: string | null }[],
+  piezas: PiezaCromado[],
+): Map<number, PiezaCromado | null> {
+  // Solo las piezas que corresponden a la cantidad de SER (2 → vástago + etapa 1).
+  const disponibles = piezas.slice(0, Math.max(sers.length, 1));
+  const out = new Map<number, PiezaCromado | null>();
+  const usadas = new Set<string>();
+  for (const s of sers) {
+    const n = piezaIndicada(s.descripcion, s.observaciones);
+    const p = n ? piezas.find((x) => x.nombre === n) : undefined;
+    if (p && !usadas.has(p.nombre)) { out.set(s.id, p); usadas.add(p.nombre); }
+  }
+  const resto = disponibles.filter((p) => !usadas.has(p.nombre));
+  for (const s of sers) {
+    if (out.has(s.id)) continue;
+    const p = resto.shift() ?? null;
+    out.set(s.id, p);
+  }
+  return out;
+}
+
+/** Línea de observaciones para una pieza de telescópico. */
+export function lineaPiezaCromado(p: PiezaCromado): string | null {
+  return p.texto ? `${RAIZ_LINEA} (${p.nombre}): ${p.texto}` : null;
+}
+
+/**
+ * Sugerencia para el texto de la OC a partir de la línea automática de las
+ * observaciones del SER. Ej. "Vástago Ø 6.998 x L 44.500 in". null si no hay.
+ */
+export function sugerenciaOCCromado(observaciones: string | null | undefined): string | null {
+  const l = (observaciones ?? "").split(/\r?\n/).find(esLineaMedidas);
+  if (!l) return null;
+  const m = l.match(/^Medidas evaluación(?:\s*\(([^)]+)\))?:\s*(.*)$/);
+  if (!m) return null;
+  const pieza = m[1] ?? "Vástago";
+  const d = m[2].match(/Ø(?:\s*(?:vástago|cromo))?\s*([\d.–-]+)\s*(mm|in)/);
+  const L = m[2].match(/L\. cromo\s*([\d.]+)\s*(mm|in)/);
+  if (!d && !L) return null;
+  const u = (d ?? L)![2];
+  const partes = [d ? `Ø ${d[1]}` : null, L ? `L ${L[1]}` : null].filter(Boolean).join(" x ");
+  return `${pieza} ${partes} ${u}`;
 }
