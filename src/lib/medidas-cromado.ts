@@ -49,6 +49,26 @@ export function textoMedidasCromado(m: MedidasCromado | null | undefined): strin
   return partes.length ? partes.join(" · ") : null;
 }
 
+/**
+ * Bloqueo al enviar a aprobación (pedido 2026-12-03): un SER de cromado tiene
+ * que llevar alguna medida (cualquier número) en la descripción o en las
+ * observaciones; las dos le llegan a logística en Requerimientos (columna
+ * Descripción y "Coment. del solicitante"). Sirve también la línea automática
+ * "Medidas evaluación: ...".
+ */
+export function faltaMedidaCromado(r: { tipo_codigo?: string | null; descripcion?: string | null; observaciones?: string | null }): boolean {
+  if (!esServicioCromado(r.tipo_codigo, r.descripcion)) return false;
+  return !/\d/.test(`${r.descripcion ?? ""} ${r.observaciones ?? ""}`);
+}
+
+/** Mensaje de error para los SER de cromado sin medida. */
+export function mensajeFaltaMedidaCromado(items: { descripcion?: string | null; item_req?: number | null }[]): string {
+  const lista = items.slice(0, 5).map((i) => `ítem ${i.item_req ?? "?"} "${(i.descripcion ?? "").slice(0, 40)}"`).join(", ");
+  const mas = items.length > 5 ? ` y ${items.length - 5} más` : "";
+  return `Falta la medida en ${items.length} servicio(s) de cromado: ${lista}${mas}. ` +
+    "Escribí el Ø y la longitud a cromar en la descripción u observaciones (ej. \"Vástago Ø 70 x 1730 mm\").";
+}
+
 /** Etiqueta de la línea que se escribe en observaciones. */
 export const PREFIJO_LINEA_MEDIDAS = "Medidas evaluación:";
 

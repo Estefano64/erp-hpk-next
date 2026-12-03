@@ -533,12 +533,23 @@ export default function RequerimientosPage() {
   // ── Helpers que iteran un endpoint POST por cada item ──
   async function bulkPost(items: RequerimientoRow[], path: (id: number) => string, label: string) {
     let ok = 0, errs = 0;
+    // Motivos distintos de los rechazos (ej. "Falta la medida en ... cromado"):
+    // antes solo se decía "N con error" y no se sabía qué corregir.
+    const motivos = new Set<string>();
     for (const r of items) {
       const res = await fetch(path(r.id), { method: "POST" });
-      if (res.ok) ok++; else errs++;
+      if (res.ok) ok++;
+      else {
+        errs++;
+        const j = await res.json().catch(() => null);
+        if (j?.error) motivos.add(String(j.error));
+      }
     }
     if (ok > 0) messageApi.success(`${label}: ${ok} item(s).`);
-    if (errs > 0) messageApi.warning(`${errs} con error.`);
+    if (errs > 0) {
+      const lista = [...motivos].slice(0, 3);
+      messageApi.warning({ content: `${errs} con error.${lista.length ? " " + lista.join(" · ") : ""}`, duration: 8 });
+    }
     return { ok, errs };
   }
   async function aprobarItems(items: RequerimientoRow[]) {

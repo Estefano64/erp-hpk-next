@@ -4,6 +4,7 @@ import { getAuditUser } from "@/lib/audit";
 import { recalcularRecursosStatusOT } from "@/lib/recursos-ot";
 
 import { parseInt4Safe } from "@/lib/ot-formato";
+import { faltaMedidaCromado, mensajeFaltaMedidaCromado } from "@/lib/medidas-cromado";
 type Ctx = { params: Promise<{ id: string; nro_req: string }> };
 
 // POST /api/ordenes-trabajo/[id]/requerimientos/[nro_req]/enviar
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const result = await prisma.$transaction(async (tx) => {
       const items = await tx.oTRepuesto.findMany({
         where: { ot_id: otId, nro_req: nroReq },
-        select: { id: true, status_requerimiento_codigo: true, fecha_requerida: true, descripcion: true },
+        select: { id: true, status_requerimiento_codigo: true, fecha_requerida: true, descripcion: true, item_req: true, tipo_codigo: true, observaciones: true },
       });
       if (items.length === 0) {
         throw new Error("NOT_FOUND");
@@ -42,6 +43,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         throw Object.assign(new Error("FECHA_REQ_FALTA"), {
           detail: `Falta fecha requerida en ${sinFecha.length} item(s): ${muestra}${mas}.`,
         });
+      }
+      // SER de cromado sin medida: no se envía nada del requerimiento.
+      const sinMedida = borradores.filter(faltaMedidaCromado);
+      if (sinMedida.length > 0) {
+        throw Object.assign(new Error("FECHA_REQ_FALTA"), { detail: mensajeFaltaMedidaCromado(sinMedida) });
       }
       await tx.oTRepuesto.updateMany({
         where: { id: { in: borradores.map((b) => b.id) } },

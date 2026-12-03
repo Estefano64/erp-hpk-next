@@ -4,6 +4,7 @@ import { getAuditUser } from "@/lib/audit";
 import { recalcularRecursosStatusDesdeRep } from "@/lib/recursos-ot";
 
 import { parseInt4Safe } from "@/lib/ot-formato";
+import { faltaMedidaCromado, mensajeFaltaMedidaCromado } from "@/lib/medidas-cromado";
 type Ctx = { params: Promise<{ id: string }> };
 
 // POST /api/requerimientos/[id]/enviar-a-aprobacion
@@ -21,6 +22,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         orden_trabajo_interna_id: true,
         nro_req: true,
         fecha_requerida: true,
+        item_req: true,
+        tipo_codigo: true,
+        descripcion: true,
+        observaciones: true,
       },
     });
     if (!current) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
@@ -37,6 +42,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       return NextResponse.json({
         error: "Falta la fecha requerida. Es obligatoria para enviar a aprobación.",
       }, { status: 400 });
+    }
+
+    if (faltaMedidaCromado(current)) {
+      return NextResponse.json({ error: mensajeFaltaMedidaCromado([current]) }, { status: 400 });
     }
 
     const updated = await prisma.$transaction(async (tx) => {

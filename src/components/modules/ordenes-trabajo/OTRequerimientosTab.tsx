@@ -1056,15 +1056,22 @@ export default function OTRequerimientosTab({
     if (borradores.length === 0) return;
     const gruposUnicos = [...new Set(borradores.map((r) => r.nro_req).filter((n): n is string => !!n))];
     let ok = 0, errs = 0;
+    const motivos: string[] = [];
     for (const nro of gruposUnicos) {
       const res = await fetch(
         `${apiPrefix}/requerimientos/${encodeURIComponent(nro)}/enviar`,
         { method: "POST" },
       );
-      if (res.ok) ok++; else errs++;
+      if (res.ok) ok++;
+      else {
+        errs++;
+        // Mostrar el motivo (ej. falta la medida en un servicio de cromado).
+        const j = await res.json().catch(() => null);
+        if (j?.error) motivos.push(`${nro}: ${j.error}`);
+      }
     }
     if (ok > 0) messageApi.success(`${ok} requerimiento(s) enviados a aprobación.`);
-    if (errs > 0) messageApi.warning(`${errs} con error.`);
+    if (errs > 0) messageApi.warning({ content: `${errs} con error. ${motivos.slice(0, 3).join(" · ")}`, duration: 8 });
     fetchData();
     onUpdated?.();
   }
