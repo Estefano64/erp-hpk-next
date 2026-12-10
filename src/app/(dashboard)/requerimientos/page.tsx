@@ -78,6 +78,8 @@ interface RequerimientoRow {
   status_cotizacion: { codigo: string; nombre: string } | null;
   status_oc: { codigo: string; nombre: string } | null;
   usuario_aprueba: string | null;
+  // Quién creó el requerimiento (nombre del usuario al registrarlo).
+  usuario_solicita?: string | null;
   fecha_aprobacion: string | null;
   // Comentario / recomendación del aprobador, opcional. Visible como columna
   // en la tabla (truncada + tooltip) y en el popover de "aprobado por".
@@ -689,6 +691,9 @@ export default function RequerimientosPage() {
     estados_oc: string[];
     numero_po: string | null; // si todos los items comparten la misma OC
     proveedor_nombre: string | null; // si todos comparten proveedor
+    // Quién hizo el requerimiento; si los items los cargaron distintos
+    // usuarios, se listan todos separados por " / ".
+    solicitantes: string | null;
   }
 
   function earliest(a: string | null, b: string | null): string | null {
@@ -769,6 +774,7 @@ export default function RequerimientosPage() {
         estados_oc: setUniq(items.map((i) => i.status_oc?.codigo)),
         numero_po: numerosPo.length === 1 ? numerosPo[0] : null,
         proveedor_nombre: proveedores.length === 1 ? proveedores[0] : null,
+        solicitantes: setUniq(items.map((i) => i.usuario_solicita?.trim() || null)).join(" / ") || null,
       };
     });
   }, [rows]);
@@ -911,6 +917,15 @@ export default function RequerimientosPage() {
           <Text type="secondary" style={{ fontSize: 11 }}>{g.total_items} item(s)</Text>
         </Flex>
       ),
+    },
+    {
+      title: "Solicitado por", key: "solicitante", width: 150, ellipsis: true, align: "left",
+      excel: { label: "Solicitado por", value: (r) => r.usuario_solicita ?? "" },
+      ...filtroProyectado(gruposFiltrados, (g) => g.solicitantes),
+      sorter: (a, b) => (a.solicitantes ?? "").localeCompare(b.solicitantes ?? ""),
+      render: (_, g) => g.solicitantes
+        ? <Tooltip title={g.solicitantes}><Text style={{ fontSize: 11 }}>{g.solicitantes}</Text></Tooltip>
+        : <Text type="secondary">—</Text>,
     },
     {
       title: "Cliente / Cod. Rep.", key: "cliente", width: 200, ellipsis: true, align: "left",
@@ -1843,7 +1858,7 @@ export default function RequerimientosPage() {
               label: `requerimiento(s) · ${visiblesCount.items} ítem(s)`,
               placement: ["topEnd", "bottomEnd"],
             })}
-            scroll={{ x: 1500 }}
+            scroll={{ x: 1650 }}
             sticky={{ offsetHeader: 56, offsetScroll: 0 }}
             onChange={(_p, _f, _s, extra) => setVistaActual(extra.currentDataSource)}
           />
