@@ -111,6 +111,8 @@ interface RequerimientoApi {
   po_id: number | null;
   nro_oc: string | null;
   observaciones?: string | null;
+  // Quién hizo el requerimiento (nombre del usuario al registrarlo).
+  usuario_solicita?: string | null;
   // Aprobación del REQ (no de la OC). Quien lo aprobó + su comentario opcional.
   usuario_aprueba?: string | null;
   comentario_aprobacion?: string | null;
@@ -204,6 +206,7 @@ interface Requerimiento {
   unidad_medida: string | null;
   fecha_solicitud: string | null;
   fecha_requerida: string | null;
+  usuario_solicita: string | null;
   status_req: string | null;       // HEAD codes: SIN_APROBACION/APROBADO/DESAPROBADO/ANULADO
   status_req_label: string | null;
   status_cot: string | null;       // HEAD codes: PEND_COT/PEND_APROB/APROBADO/COMPLETO/ANULADO
@@ -312,6 +315,7 @@ function normalize(r: RequerimientoApi): Requerimiento {
     unidad_medida: r.unidad_medida ?? r.material?.unidad_medida_codigo ?? null,
     fecha_solicitud: r.fecha_solicitud,
     fecha_requerida: r.fecha_requerida,
+    usuario_solicita: r.usuario_solicita?.trim() || null,
     status_req: r.status_requerimiento?.codigo ?? r.status_requerimiento_codigo,
     status_req_label: r.status_requerimiento?.nombre ?? null,
     status_cot: r.status_cotizacion?.codigo ?? r.status_cotizacion_codigo,
@@ -2310,6 +2314,20 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
       onFilter: (value, r) => String(r.item_req ?? "") === String(value),
     },
     {
+      key: "usuario_solicita",
+      title: "Solicitado por",
+      dataIndex: "usuario_solicita",
+      width: 140,
+      ellipsis: true,
+      sorter: (a, b) => (a.usuario_solicita ?? "").localeCompare(b.usuario_solicita ?? ""),
+      filters: obtenerValoresUnicos("usuario_solicita"),
+      filterSearch: true,
+      onFilter: (value, r) => r.usuario_solicita === value,
+      render: (v: string | null) => v
+        ? <Tooltip title={v}><Text style={{ fontSize: 12 }}>{v}</Text></Tooltip>
+        : <Text type="secondary">—</Text>,
+    },
+    {
       key: "tipo_codigo",
       title: "Tipo",
       dataIndex: "tipo_codigo",
@@ -3318,7 +3336,7 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
               ? `registros · filtro rápido: ${({ listos_oc: "Listos para OC", en_oc: "En OC", almacen: "Almacén", aprobados_viejos: "Aprobados sin OC +15 días" } as Record<string, string>)[filtroRapido] ?? filtroRapido}`
               : "registros",
           })}
-          scroll={{ x: 2150 }}
+          scroll={{ x: 2290 }}
           sticky={{ offsetHeader: 56, offsetScroll: 0 }}
           size="small"
           rowClassName={(r) => {

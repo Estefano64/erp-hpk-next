@@ -202,6 +202,8 @@ export async function GET(req: NextRequest) {
             // fecha_aprobacion: alimenta la columna "Días s/OC" (antigüedad de
             // aprobados sin comprar) en /requerimientos/detalle.
             usuario_aprueba: true, comentario_aprobacion: true, fecha_aprobacion: true,
+            // Quién hizo el requerimiento: columna "Solicitado por" (vista Por ítem + Excel).
+            usuario_solicita: true,
             status_requerimiento_codigo: true, status_cotizacion_codigo: true, status_oc_codigo: true,
             ...relaciones,
           },
