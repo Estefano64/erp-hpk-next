@@ -161,6 +161,7 @@ function EtapaMetaForm({
   meta,
   onSaved,
   sugerenciaNroFactura,
+  sugerenciaNroGuia,
 }: {
   otId: number;
   etapaKey: string;
@@ -169,6 +170,9 @@ function EtapaMetaForm({
   // N° de factura leído del nombre del PDF ya subido a esta etapa, para
   // ofrecerlo con un click en vez de tipearlo. null si no se pudo detectar.
   sugerenciaNroFactura?: string | null;
+  // Igual que la factura (pedido 2026-12-15): N° de guía leído del nombre del
+  // PDF subido a "Guía de Remisión Despacho" (ej. "EG07-3558 OT 416126 ...").
+  sugerenciaNroGuia?: string | null;
 }) {
   const [messageApi, contextHolder] = message.useMessage();
   const [saving, setSaving] = useState(false);
@@ -279,6 +283,13 @@ function EtapaMetaForm({
             <Input value={guiaDespacho} onChange={(e) => setGuiaDespacho(e.target.value)} disabled={cerrada} placeholder="Ej. 001-0012345" style={{ width: 190 }} maxLength={100} />
           </Tooltip>
         </div>
+        {sugerenciaNroGuia && sugerenciaNroGuia !== guiaDespacho.trim() && (
+          <Tooltip title={`Detectado en el nombre del PDF de la guía: ${sugerenciaNroGuia}`}>
+            <Button size="small" disabled={cerrada} onClick={() => setGuiaDespacho(sugerenciaNroGuia)}>
+              Usar {sugerenciaNroGuia}
+            </Button>
+          </Tooltip>
+        )}
         <div>
           <div style={labelStyle}>Empresa que recibe</div>
           <Input value={empresaRecibe} onChange={(e) => setEmpresaRecibe(e.target.value)} disabled={cerrada} placeholder="Ej. Minera ..." style={{ width: 240 }} maxLength={200} />
@@ -473,6 +484,11 @@ function EtapaPanel({
           onSaved={onMetaSaved}
           sugerenciaNroFactura={
             etapa.key === "facturacion"
+              ? adjuntos.map((a) => numeroFacturaDesdeArchivo(a.nombre_archivo)).find((n) => n != null) ?? null
+              : null
+          }
+          sugerenciaNroGuia={
+            etapa.key === "despacho"
               ? adjuntos.map((a) => numeroFacturaDesdeArchivo(a.nombre_archivo)).find((n) => n != null) ?? null
               : null
           }
