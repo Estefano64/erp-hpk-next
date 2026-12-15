@@ -166,15 +166,13 @@ export async function POST(req: NextRequest, ctx: Ctx) {
             continue;
           }
 
-          // Stock disponible del detalle
-          const stockDisp = new Prisma.Decimal(detalle.cantidad).minus(detalle.cantidad_recibida ?? 0);
+          // La cantidad de la OC abierta es REFERENCIAL (confirmado por logística
+          // 2026-12-15): se puede seguir consumiendo aunque se supere lo estimado.
+          // Por eso ya no se rechaza por "stock insuficiente"; cantidad_recibida
+          // puede quedar por encima de cantidad.
           const cant = new Prisma.Decimal(it.cantidad);
           if (cant.lte(0)) {
             errores.push({ requerimiento_id: it.requerimiento_id, error: "Cantidad debe ser > 0." });
-            continue;
-          }
-          if (cant.gt(stockDisp)) {
-            errores.push({ requerimiento_id: it.requerimiento_id, error: `Stock insuficiente en OC abierta (disponible: ${stockDisp}, pedido: ${cant}).` });
             continue;
           }
           const cantPedida = new Prisma.Decimal(rep.cantidad);
@@ -245,20 +243,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       for (const otId of otsTocadas) await recalcularRecursosStatusOT(tx, otId);
       for (const otIntId of otsInternasTocadas) await recalcularRecursosStatusOTInterna(tx, otIntId);
 
-      // 4. Si quedó sin stock total la OC abierta, marcarla COMPLETO.
-      const detallesAct = await tx.compraDetalle.findMany({
-        where: { compra_id: compraId },
-        select: { cantidad: true, cantidad_recibida: true },
-      });
-      const todoConsumido = detallesAct.every(
-        (d) => new Prisma.Decimal(d.cantidad).minus(d.cantidad_recibida ?? 0).lte(0),
-      );
-      if (todoConsumido) {
-        await tx.compra.update({
-          where: { id: compraId },
-          data: { status_oc_codigo: "COMPLETO" },
-        });
-      }
+      // (Antes: si se agotaba la cantidad estimada se marcaba la OC COMPLETO y
+      // dejaba de ofrecerse. Como la cantidad es referencial, la OC abierta
+      // sigue vigente hasta su fecha_expiracion.)
 
       return { ok, errores };
     }, { maxWait: 10_000, timeout: 30_000 });

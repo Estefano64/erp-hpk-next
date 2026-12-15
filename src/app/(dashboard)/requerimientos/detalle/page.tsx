@@ -1444,19 +1444,15 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
           cantidadAConsumir: 0,
         };
       }
+      // La cantidad de la OC abierta es REFERENCIAL (logística, 2026-12-15):
+      // se consume el pedido completo aunque supere lo estimado; solo se avisa.
       const pedido = Number(r.cantidad);
       const disponible = stockRestante.get(det.detalle_id) ?? 0;
-      const aConsumir = Math.min(pedido, disponible);
-      stockRestante.set(det.detalle_id, disponible - aConsumir);
-      if (aConsumir < pedido) {
-        return {
-          req: r,
-          detalle: det,
-          error: `Stock insuficiente: ${disponible} disponible, ${pedido} pedido`,
-          cantidadAConsumir: aConsumir,
-        };
-      }
-      return { req: r, detalle: det, error: null, cantidadAConsumir: aConsumir };
+      stockRestante.set(det.detalle_id, Math.max(0, disponible - pedido));
+      const aviso = pedido > disponible
+        ? `Supera la cantidad referencial (quedaban ${disponible})`
+        : null;
+      return { req: r, detalle: det, error: null, aviso, cantidadAConsumir: pedido };
     });
   };
 
@@ -4270,7 +4266,7 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
                     title={`${validos.length} item(s) se pueden consumir · ${inválidos.length} no aplican`}
                     description={
                       <Text type="secondary" style={{ fontSize: 12 }}>
-                        Stock disponible total en la OC: {oc.items.reduce((s, i) => s + i.stock_disponible, 0)} unidades. Los items inválidos abajo no se procesarán.
+                        Cantidad referencial restante en la OC: {oc.items.reduce((s, i) => s + i.stock_disponible, 0)} unidades (se puede consumir por encima). Los items inválidos abajo no se procesarán.
                       </Text>
                     }
                   />
@@ -4326,7 +4322,9 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
                         title: "Estado", key: "estado", width: 200,
                         render: (_v, m) => m.error
                           ? <Tag color="orange" style={{ whiteSpace: "normal" }}>{m.error}</Tag>
-                          : <Tag color="green">OK</Tag>,
+                          : "aviso" in m && m.aviso
+                            ? <Tag color="gold" style={{ whiteSpace: "normal" }}>OK · {m.aviso}</Tag>
+                            : <Tag color="green">OK</Tag>,
                       },
                     ]}
                   />

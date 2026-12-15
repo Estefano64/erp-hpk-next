@@ -14,7 +14,8 @@
 //   - es_almacen_abierto = true
 //   - status_oc_codigo NO está en ('ANULADO', 'COMPLETO')  (completo = stock agotado)
 //   - fecha_expiracion es null O es >= hoy (no expiró)
-//   - Al menos uno de sus items tiene stock pendiente (cantidad > cantidad_recibida)
+//   - Tiene al menos un item (las cantidades son referenciales: se puede
+//     consumir por encima de lo estimado, 2026-12-15)
 //
 // Respuesta:
 //   data: [
@@ -139,8 +140,9 @@ export async function GET(req: NextRequest) {
           // claramente cuáles ya se agotaron. El filtro real lo hace el modal
           // de selección al crear el req.
           ;
-        const tieneStockEnAlgunItem = items.some((it) => it.stock_disponible > 0);
-        if (!tieneStockEnAlgunItem) return null;
+        // Cantidades referenciales (2026-12-15): la OC sigue ofreciéndose aunque
+        // todos sus ítems ya hayan llegado a la cantidad estimada.
+        if (items.length === 0) return null;
 
         const prov = provById.get(c.proveedor_id);
         // Display label de la fuente: si la compra tiene `nombre` cargado
