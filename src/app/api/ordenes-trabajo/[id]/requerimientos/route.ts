@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { faltaPiezaCromado, mensajeFaltaPiezaCromado } from "@/lib/medidas-cromado";
 import { getAuditUser } from "@/lib/audit";
 import { nextNroReqExterna, nextItemReq } from "@/lib/requerimientos";
 import { parseDateOnly } from "@/lib/dates";
@@ -75,6 +76,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     }
     const d = parsed.data;
     const usuario = (await getAuditUser(req)) ?? "sistema";
+
+    // SER de cromado sin la pieza en la descripción: no se crea (2026-12-16).
+    if (faltaPiezaCromado(d)) {
+      return NextResponse.json({ error: mensajeFaltaPiezaCromado([{ descripcion: d.descripcion }]) }, { status: 400 });
+    }
 
     // Si es MAC y viene material_codigo, resolver material_id
     let material_id: number | null = null;

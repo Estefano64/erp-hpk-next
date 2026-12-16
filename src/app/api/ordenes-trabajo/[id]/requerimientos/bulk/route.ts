@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { faltaPiezaCromado, mensajeFaltaPiezaCromado } from "@/lib/medidas-cromado";
 import { getAuditUser } from "@/lib/audit";
 import { nextNroReqExterna, nextItemReq } from "@/lib/requerimientos";
 import { parseDateOnly } from "@/lib/dates";
@@ -45,6 +46,14 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       return NextResponse.json({ error: "Validación", detail: parsed.error.flatten() }, { status: 400 });
     }
     const usuario = (await getAuditUser(req)) ?? "sistema";
+
+    // SER de cromado sin la pieza en la descripción: no se crea (2026-12-16).
+    // Lo automático (templates / task lists) sí se crea en borrador y se corrige
+    // al editarlo; el envío a aprobación lo vuelve a exigir.
+    const crSinPieza = parsed.data.items.filter((i) => faltaPiezaCromado(i));
+    if (crSinPieza.length > 0) {
+      return NextResponse.json({ error: mensajeFaltaPiezaCromado(crSinPieza.map((i, k) => ({ descripcion: i.descripcion, item_req: k + 1 }))) }, { status: 400 });
+    }
 
     // Resolver material_id para los MAC con material_codigo
     const codigosMAC = [...new Set(
