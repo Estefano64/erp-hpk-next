@@ -590,7 +590,7 @@ export default function OTRequerimientosTab({
         };
         // Igual que a mano: SER de cromado lleva las medidas de la evaluación.
         if (medidasCromado && esServicioCromado(it.tipo_codigo, it.descripcion)) {
-          it.observaciones = observacionesConMedidas(it.observaciones, medidasCromado) ?? undefined;
+          it.observaciones = observacionesConMedidas(it.observaciones, medidasCromado, it.descripcion) ?? undefined;
         }
         return it;
       });
@@ -667,7 +667,7 @@ export default function OTRequerimientosTab({
       // evaluación en observaciones apenas se elige el servicio (antes solo
       // aparecían después de guardar). Reemplaza la línea, no duplica.
       if (medidasCromado && esServicioCromado(next.tipo_codigo, next.descripcion)) {
-        next.observaciones = observacionesConMedidas(next.observaciones, medidasCromado) ?? undefined;
+        next.observaciones = observacionesConMedidas(next.observaciones, medidasCromado, next.descripcion) ?? undefined;
       }
       // Auto-rescale del precio cuando cambia UM en OTs internas (cil↔gl).
       // El material puede estar cotizado en cil pero elegimos gl para el req;

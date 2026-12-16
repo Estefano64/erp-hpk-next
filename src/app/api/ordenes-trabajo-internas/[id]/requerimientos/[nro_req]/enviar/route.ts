@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getAuditUser } from "@/lib/audit";
 
 import { parseInt4Safe } from "@/lib/ot-formato";
-import { faltaMedidaCromado, mensajeFaltaMedidaCromado } from "@/lib/medidas-cromado";
+import { faltaMedidaCromado, mensajeFaltaMedidaCromado, faltaPiezaCromado, mensajeFaltaPiezaCromado } from "@/lib/medidas-cromado";
 type Ctx = { params: Promise<{ id: string; nro_req: string }> };
 
 // POST /api/ordenes-trabajo-internas/[id]/requerimientos/[nro_req]/enviar
@@ -43,6 +43,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         throw Object.assign(new Error("FECHA_REQ_FALTA"), {
           detail: `Falta fecha requerida en ${sinFecha.length} item(s): ${muestra}${mas}.`,
         });
+      }
+      // SER de cromado sin la pieza en la descripción (vástago / cuerpo intermedio).
+      const sinPieza = borradores.filter(faltaPiezaCromado);
+      if (sinPieza.length > 0) {
+        throw Object.assign(new Error("FECHA_REQ_FALTA"), { detail: mensajeFaltaPiezaCromado(sinPieza) });
       }
       // SER de cromado sin medida: no se envía nada del requerimiento.
       const sinMedida = borradores.filter(faltaMedidaCromado);

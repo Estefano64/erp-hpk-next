@@ -85,6 +85,25 @@ export function faltaMedidaCromado(r: { tipo_codigo?: string | null; descripcion
   return !/\d/.test(`${r.descripcion ?? ""} ${r.observaciones ?? ""}`);
 }
 
+/**
+ * Bloqueo al enviar a aprobación (pedido 2026-12-16): la DESCRIPCIÓN de un SER
+ * de cromado tiene que decir qué pieza es — "SVC Cromado Vástago" o
+ * "SVC Cromado Cuerpo Intermedio 1/2…" (también "CI 1", "Etapa 2"). Ya no vale
+ * aclararlo en observaciones: logística tiene que verlo en la descripción.
+ */
+export function faltaPiezaCromado(r: { tipo_codigo?: string | null; descripcion?: string | null }): boolean {
+  if (!esServicioCromado(r.tipo_codigo, r.descripcion)) return false;
+  return piezaIndicada(r.descripcion, null) == null;
+}
+
+/** Mensaje de error para los SER de cromado que no dicen la pieza. */
+export function mensajeFaltaPiezaCromado(items: { descripcion?: string | null; item_req?: number | null }[]): string {
+  const lista = items.slice(0, 5).map((i) => `ítem ${i.item_req ?? "?"} "${(i.descripcion ?? "").slice(0, 40)}"`).join(", ");
+  const mas = items.length > 5 ? ` y ${items.length - 5} más` : "";
+  return `Indicá qué pieza se croma en la descripción de ${items.length} servicio(s): ${lista}${mas}. ` +
+    "Elegí \"SVC Cromado Vástago\" o \"SVC Cromado Cuerpo Intermedio 1\" (2, 3…) del catálogo.";
+}
+
 /** Mensaje de error para los SER de cromado sin medida. */
 export function mensajeFaltaMedidaCromado(items: { descripcion?: string | null; item_req?: number | null }[]): string {
   const lista = items.slice(0, 5).map((i) => `ítem ${i.item_req ?? "?"} "${(i.descripcion ?? "").slice(0, 40)}"`).join(", ");
@@ -101,10 +120,17 @@ export const PREFIJO_LINEA_MEDIDAS = "Medidas evaluación:";
  * existe, si no la agrega al final). Sin medidas → devuelve las mismas
  * observaciones (no borra una línea previa: puede haberla editado alguien).
  */
-export function observacionesConMedidas(obs: string | null | undefined, m: MedidasCromado | null | undefined): string | null {
+export function observacionesConMedidas(
+  obs: string | null | undefined,
+  m: MedidasCromado | null | undefined,
+  descripcion?: string | null,
+): string | null {
   // Telescópico: la medida depende de qué pieza es cada SER; la reparte el
   // servidor al guardar (asignarPiezasCromado). Acá no se pone nada.
   if (m?.telescopico) return obs ?? null;
+  // Las medidas de acá son del VÁSTAGO: un cromado de cuerpo intermedio no
+  // las lleva (antes "SVC Cromado CI" recibía el Ø del vástago, 2026-12-16).
+  if (piezaIndicada(descripcion, null)?.startsWith("Etapa")) return obs ?? null;
   const texto = textoMedidasCromado(m);
   if (!texto) return obs ?? null;
   return observacionesConLinea(obs, `${PREFIJO_LINEA_MEDIDAS} ${texto}`);
@@ -173,7 +199,7 @@ export function piezaIndicada(descripcion: string | null | undefined, observacio
     .normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const m = t.match(/(?:cuerpo\s*intermedio|etapa|\bci|\bc)\s*-?\s*([1-9])\b/);
   if (m) return `Etapa ${m[1]}`;
-  if (/cuerpo\s*intermedio/.test(t)) return "Etapa 1";
+  if (/cuerpo\s*intermedio|\bci\b/.test(t)) return "Etapa 1";
   if (/vastago/.test(t.replace(/svc\s*cromado/g, ""))) return "Vástago";
   return null;
 }

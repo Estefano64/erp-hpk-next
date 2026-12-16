@@ -4,7 +4,7 @@ import { getAuditUser } from "@/lib/audit";
 import { recalcularRecursosStatusDesdeRep } from "@/lib/recursos-ot";
 
 import { parseInt4Safe } from "@/lib/ot-formato";
-import { faltaMedidaCromado, mensajeFaltaMedidaCromado } from "@/lib/medidas-cromado";
+import { faltaMedidaCromado, mensajeFaltaMedidaCromado, faltaPiezaCromado, mensajeFaltaPiezaCromado } from "@/lib/medidas-cromado";
 type Ctx = { params: Promise<{ id: string }> };
 
 // POST /api/requerimientos/[id]/enviar-a-aprobacion
@@ -42,6 +42,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       return NextResponse.json({
         error: "Falta la fecha requerida. Es obligatoria para enviar a aprobación.",
       }, { status: 400 });
+    }
+
+    if (faltaPiezaCromado(current)) {
+      return NextResponse.json({ error: mensajeFaltaPiezaCromado([current]) }, { status: 400 });
     }
 
     if (faltaMedidaCromado(current)) {

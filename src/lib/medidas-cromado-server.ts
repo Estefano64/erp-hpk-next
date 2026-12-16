@@ -122,7 +122,7 @@ export async function sincronizarObservacionesCromado(otId: number, usuario?: st
     if (!m) return 0;
     let n = 0;
     for (const r of cromados) {
-      const nuevas = observacionesConMedidas(r.observaciones, m);
+      const nuevas = observacionesConMedidas(r.observaciones, m, r.descripcion);
       if (nuevas === r.observaciones) continue;
       await prisma.oTRepuesto.update({ where: { id: r.id }, data: { observaciones: nuevas } });
       n++;
