@@ -105,3 +105,15 @@ export async function readObjectHead(key: string, bytes = 16): Promise<Uint8Arra
     return null;
   }
 }
+
+// Lee un objeto completo (para procesarlo del lado servidor, ej. la hoja de
+// evaluación escaneada que se manda a leer con Claude). Devuelve null si no existe.
+export async function readObject(key: string): Promise<{ bytes: Uint8Array; contentType: string | null } | null> {
+  try {
+    const res = await getR2Client().send(new GetObjectCommand({ Bucket: getR2Bucket(), Key: key }));
+    if (!res.Body) return null;
+    return { bytes: await res.Body.transformToByteArray(), contentType: res.ContentType ?? null };
+  } catch {
+    return null;
+  }
+}
