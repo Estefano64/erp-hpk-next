@@ -58,6 +58,7 @@ import OTCostosTab from "./OTCostosTab";
 // setPrintOpen + OTPrintDoc) ya cubre la exportación a PDF. No hay Word/Excel.
 import { MaterialQuickCreateModal } from "@/components/modules/materiales/MaterialQuickCreateModal";
 import OTPrintDoc from "@/components/modules/ordenes-trabajo/OTPrintDoc";
+import { empresaRecibePorDefecto } from "@/lib/empresa-recibe";
 
 const { Text } = Typography;
 const { TextArea } = Input;
@@ -1648,6 +1649,7 @@ export default function OTDetalleContent({ otId, onUpdated, headerActions, round
           po_cliente_ok: ot.po_cliente_ok,
           fecha_despacho: ot.fecha_despacho,
           empresa_recibe: ot.empresa_recibe,
+          empresa_recibe_sugerida: empresaRecibePorDefecto(ot.cliente),
           guia_entrega_salida: ot.guia_entrega_salida ?? null,
           fecha_facturacion: ot.fecha_facturacion,
           nro_factura: ot.nro_factura ?? null,

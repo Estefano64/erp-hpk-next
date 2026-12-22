@@ -57,6 +57,9 @@ export interface OTAdjuntosMeta {
   po_cliente_ok: boolean | null;
   fecha_despacho: string | null;
   empresa_recibe: string | null;
+  // Valor por defecto según el cliente (src/lib/empresa-recibe.ts): se
+  // precarga cuando empresa_recibe está vacío y se guarda con el despacho.
+  empresa_recibe_sugerida?: string | null;
   // N° de guía de remisión del despacho — MISMO campo (guia_entrega_salida)
   // que emite /despachos/mina; cargarlo acá lo saca de esa cola de pendientes.
   guia_entrega_salida: string | null;
@@ -187,7 +190,7 @@ function EtapaMetaForm({
   const [fechaGeneracionPo, setFechaGeneracionPo] = useState<Dayjs | null>(toDayjs(meta.fecha_generacion_po));
   const [fechaAprobacion, setFechaAprobacion] = useState<Dayjs | null>(toDayjs(meta.fecha_aprobacion));
   const [fechaDespacho, setFechaDespacho] = useState<Dayjs | null>(toDayjs(meta.fecha_despacho));
-  const [empresaRecibe, setEmpresaRecibe] = useState<string>(meta.empresa_recibe ?? "");
+  const [empresaRecibe, setEmpresaRecibe] = useState<string>(meta.empresa_recibe || meta.empresa_recibe_sugerida || "");
   const [guiaDespacho, setGuiaDespacho] = useState<string>(meta.guia_entrega_salida ?? "");
   const [fechaFacturacion, setFechaFacturacion] = useState<Dayjs | null>(toDayjs(meta.fecha_facturacion));
   const [nroFactura, setNroFactura] = useState<string>(meta.nro_factura ?? "");
@@ -198,11 +201,11 @@ function EtapaMetaForm({
     setFechaGeneracionPo(toDayjs(meta.fecha_generacion_po));
     setFechaAprobacion(toDayjs(meta.fecha_aprobacion));
     setFechaDespacho(toDayjs(meta.fecha_despacho));
-    setEmpresaRecibe(meta.empresa_recibe ?? "");
+    setEmpresaRecibe(meta.empresa_recibe || meta.empresa_recibe_sugerida || "");
     setGuiaDespacho(meta.guia_entrega_salida ?? "");
     setFechaFacturacion(toDayjs(meta.fecha_facturacion));
     setNroFactura(meta.nro_factura ?? "");
-  }, [meta.fecha_cotizacion, meta.fecha_generacion_po, meta.fecha_aprobacion, meta.fecha_despacho, meta.empresa_recibe, meta.guia_entrega_salida, meta.fecha_facturacion, meta.nro_factura]);
+  }, [meta.fecha_cotizacion, meta.fecha_generacion_po, meta.fecha_aprobacion, meta.fecha_despacho, meta.empresa_recibe, meta.empresa_recibe_sugerida, meta.guia_entrega_salida, meta.fecha_facturacion, meta.nro_factura]);
 
   const fmt = (d: Dayjs | null) => (d ? d.format("YYYY-MM-DD") : null);
 
@@ -292,7 +295,9 @@ function EtapaMetaForm({
         )}
         <div>
           <div style={labelStyle}>Empresa que recibe</div>
-          <Input value={empresaRecibe} onChange={(e) => setEmpresaRecibe(e.target.value)} disabled={cerrada} placeholder="Ej. Minera ..." style={{ width: 240 }} maxLength={200} />
+          <Tooltip title={!meta.empresa_recibe && meta.empresa_recibe_sugerida ? `Sugerida por el cliente (${meta.empresa_recibe_sugerida}): se guarda al guardar el despacho. Se puede cambiar.` : undefined}>
+            <Input value={empresaRecibe} onChange={(e) => setEmpresaRecibe(e.target.value)} disabled={cerrada} placeholder="Ej. Minera ..." style={{ width: 240 }} maxLength={200} />
+          </Tooltip>
         </div>
         {guardarBtn({ fecha_despacho: fmt(fechaDespacho), guia_entrega_salida: guiaDespacho.trim() || null, empresa_recibe: empresaRecibe.trim() || null })}
       </Space>
