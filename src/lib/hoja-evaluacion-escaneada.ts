@@ -65,6 +65,7 @@ const BM = z.enum(["Bueno", "Malo", ""]);
 
 export const HojaEvaluacionLeidaSchema = z.object({
   cabecera: z.object({
+    tipo_documento: z.enum(["hoja_cilindro", "otra_hoja", "no_es_hoja"]),
     ot: z.string(),
     sistema_medicion: z.enum(["pulgadas", "milimetrico", ""]),
     fecha_evaluacion: z.string().describe("YYYY-MM-DD o \"\""),
@@ -101,7 +102,7 @@ export const PROMPT_LECTURA_HOJA = `Esta es la HOJA DE EVALUACIÓN F-EC-01 de HP
 
 Transcribe exactamente lo que está escrito, sin inventar ni completar nada.
 
-cabecera: número de OT, sistema de medición marcado (pulgadas / milimetrico), fecha de evaluación (YYYY-MM-DD) y el nombre de "Evaluado por". "" si no hay.
+cabecera: tipo_documento = "hoja_cilindro" si es la hoja F-EC-01 de cilindro (secciones CILINDRO (BOTELLA) y VÁSTAGO); "otra_hoja" si es otra hoja de evaluación (acumulador, rueda, suspensión, freno u otro componente); "no_es_hoja" si no es una hoja de evaluación (informe, foto de la pieza, guía, factura, etc.). Si no es hoja_cilindro, deja vacío lo demás y explica en dudas qué documento es. Además: número de OT, sistema de medición marcado (pulgadas / milimetrico), fecha de evaluación (YYYY-MM-DD) y el nombre de "Evaluado por". "" si no hay.
 
 medidas: una entrada por cada casilla de medida que tenga un número escrito, con el valor copiado tal cual (con su coma o punto decimal). Las casillas con dos valores (X e Y) son dos entradas: el primero va en el campo _x y el segundo en el _y; si tiene uno solo, solo el _x. No incluyas casillas vacías, con raya, con una "X" sola o con texto en lugar de número (eso último anótalo en dudas). Campos:
 ${CAMPOS_MEDIDA_HOJA.map(([k, d]) => `- ${k}: ${d}`).join("\n")}
