@@ -62,6 +62,21 @@ export function errorAccion(code: "NOT_FOUND" | "BAD_REQ" | "BAD_STATE", m: stri
 const ESTADOS_FINALES_LINEA = ["CONSUMIDO_ALMACEN", "CONSUMIDO_OC_ABIERTA", "ENTREGADO", "COMPLETO", "ANULADO"];
 
 /**
+ * Suma una guía a compras.nro_guia (multi-valor "a, b"). Sin duplicar
+ * (ignora mayúsculas/espacios) y respetando el VarChar(500): si no entra, no
+ * toca la OC. Devuelve el patch para compra.update ({} si no hay cambio).
+ */
+function agregarGuiaOC(actual: string | null, guia: string): { nro_guia?: string } {
+  const nueva = guia.trim();
+  if (!nueva || /^0+$/.test(nueva)) return {}; // "00"/"0000" = relleno, no es guía
+  const lista = (actual ?? "").split(",").map((g) => g.trim()).filter(Boolean);
+  const norm = (g: string) => g.replace(/\s+/g, "").toUpperCase();
+  if (lista.some((g) => norm(g) === norm(nueva))) return {};
+  const valor = [...lista, nueva].join(", ");
+  return valor.length <= 500 ? { nro_guia: valor } : {};
+}
+
+/**
  * La llegada es la ÚNICA recepción de un servicio (Movimientos ya no recibe
  * SER, 2026-10-20). Si las líneas ya tienen OC, se refleja ahí lo mismo que
  * haría la recepción por almacén: líneas → COMPLETO y la OC → ENTREGADO
@@ -176,8 +191,11 @@ async function reflejarRecepcionEnOC(
       data: {
         status_oc_codigo: todo ? "ENTREGADO" : "INCOMPLETO",
         ...(todo ? { fecha_entrega_real: new Date() } : {}),
-        // Guía/factura de la llegada: solo si la OC todavía no tiene una.
-        ...(docs.guia && !compra.nro_guia ? { nro_guia: docs.guia } : {}),
+        // Guía de la llegada: se SUMA a las de la OC (lista separada por comas,
+        // como la arma el editor de /compras). Una OC con varios SER llega en
+        // varias guías; antes solo quedaba la primera (2026-12-16).
+        ...(docs.guia ? agregarGuiaOC(compra.nro_guia, docs.guia) : {}),
+        // Factura: solo si la OC todavía no tiene una.
         ...(docs.factura && !compra.nro_factura ? { nro_factura: docs.factura } : {}),
       },
     });
