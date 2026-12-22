@@ -195,6 +195,16 @@ export default function EvaluacionPage() {
     conservados: number;
     dudas: string[];
     avisos: string[];
+    // Para "Deshacer lectura": lo que la lectura puso (y nada más).
+    deshacer: { claves: string[]; camposCabecera: string[]; sistemaPrevio: string | null; adjuntoIds: number[] };
+  } | null>(null);
+  // Hoja leída que NO parece de esta OT / no es hoja de cilindro: queda en
+  // espera hasta que el usuario elija "Llenar igual" o "Descartar".
+  const [hojaEnEspera, setHojaEnEspera] = useState<{
+    hoja: HojaEvaluacionLeida;
+    archivo: string;
+    adjuntoIds: number[];
+    problemas: string[];
   } | null>(null);
 
   const cargarDatos = useCallback(async () => {
@@ -426,6 +436,7 @@ export default function EvaluacionPage() {
     try {
       setLeyendoHoja("subiendo");
       setLecturaHoja(null);
+      setHojaEnEspera(null);
       const adjuntoIds: number[] = [];
       for (const file of files) {
         const meta = await uploadToR2({
@@ -452,61 +463,133 @@ export default function EvaluacionPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "No se pudo leer la hoja");
       const hoja = json.data as HojaEvaluacionLeida;
+      const archivo = files.map((f) => f.name).join(" + ");
 
-      // Medidas, resultados y recomendaciones por componente → solo vacíos.
-      const prefijo = PREFIJO_MODELO_EVALUACION[modeloEvaluacion] ?? "t1";
-      const leidos = hojaLeidaADatosFormulario(hoja, prefijo);
-      const nuevos: Record<string, unknown> = {};
-      let conservados = 0;
-      for (const [k, v] of Object.entries(leidos)) {
-        const actual = datosFormulario[k];
-        if (actual == null || actual === "") nuevos[k] = v;
-        else if (actual !== v) conservados++;
-      }
-      setDatosFormulario({ ...datosFormulario, ...nuevos });
-
-      const avisos: string[] = [];
-      const sm = sistemaMedicionHoja(hoja);
-      if (sm && sm !== sistemaMedicion) {
-        setSistemaMedicion(sm);
-        avisos.push(`Sistema de medición cambiado a ${sm === "Imperial" ? "pulgadas" : "milímetros"} según la hoja.`);
+      // Hoja equivocada (otra OT, otro componente u otro documento): no se
+      // llena nada hasta que el usuario lo confirme o la descarte.
+      const problemas: string[] = [];
+      if (hoja.cabecera.tipo_documento === "otra_hoja") {
+        problemas.push("No parece la hoja de evaluación de CILINDRO (F-EC-01): parece la hoja de otro componente.");
+      } else if (hoja.cabecera.tipo_documento === "no_es_hoja") {
+        problemas.push("No parece una hoja de evaluación.");
       }
       const otHoja = hoja.cabecera.ot.replace(/\D/g, "");
-      if (otHoja && otHoja !== String(ot?.ot ?? "")) {
-        avisos.push(`La hoja dice OT ${hoja.cabecera.ot} y esta es la OT ${ot?.ot}: verificá que sea la hoja correcta.`);
+      const otActual = String(ot?.ot ?? "").replace(/\D/g, "");
+      if (otHoja && otActual && otHoja !== otActual) {
+        problemas.push(`La hoja dice OT ${hoja.cabecera.ot} y esta es la OT ${ot?.ot}.`);
       }
-
-      // Cabecera del formulario (fecha, evaluado por, recomendaciones generales).
-      const valores = form.getFieldsValue();
-      const cab: Record<string, unknown> = {};
-      const fecha = /^\d{4}-\d{2}-\d{2}$/.test(hoja.cabecera.fecha_evaluacion) ? dayjs(hoja.cabecera.fecha_evaluacion) : null;
-      if (!valores.fecha_evaluacion && fecha?.isValid()) cab.fecha_evaluacion = fecha;
-      const nombreHoja = hoja.cabecera.evaluado_por.trim();
-      if (!valores.evaluado_por && nombreHoja) {
-        const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-        const partes = norm(nombreHoja).split(/\s+/).filter((x) => x.length > 2);
-        const match = trabajadores.find((t) => partes.length > 0 && partes.every((x) => norm(t.nombre).includes(x)));
-        if (match) cab.evaluado_por = match.nombre;
-        else avisos.push(`"Evaluado por: ${nombreHoja}" no coincide con ningún trabajador; elegilo a mano.`);
+      if (problemas.length > 0) {
+        setHojaEnEspera({ hoja, archivo, adjuntoIds, problemas: [...problemas, ...(hoja.dudas ?? [])] });
+        return;
       }
-      const sellos = textoSellosHoja(hoja);
-      if (sellos && !valores.recomendaciones_general) cab.recomendaciones_general = sellos;
-      if (Object.keys(cab).length > 0) form.setFieldsValue(cab);
-
-      setDirty(true);
-      setLecturaHoja({
-        archivo: files.map((f) => f.name).join(" + "),
-        llenados: Object.keys(nuevos).length + Object.keys(cab).length,
-        conservados,
-        dudas: hoja.dudas ?? [],
-        avisos,
-      });
-      message.success("Hoja leída: revisá los valores antes de guardar");
+      aplicarHoja(hoja, archivo, adjuntoIds);
     } catch (err: unknown) {
       message.error(err instanceof Error ? err.message : "Error al leer la hoja");
     } finally {
       setLeyendoHoja(null);
     }
+  };
+
+  /** Vuelca la hoja leída al formulario: solo campos vacíos, nunca pisa lo cargado. */
+  const aplicarHoja = (hoja: HojaEvaluacionLeida, archivo: string, adjuntoIds: number[]) => {
+    // Medidas, resultados y recomendaciones por componente → solo vacíos.
+    const prefijo = PREFIJO_MODELO_EVALUACION[modeloEvaluacion] ?? "t1";
+    const leidos = hojaLeidaADatosFormulario(hoja, prefijo);
+    const nuevos: Record<string, unknown> = {};
+    let conservados = 0;
+    for (const [k, v] of Object.entries(leidos)) {
+      const actual = datosFormulario[k];
+      if (actual == null || actual === "") nuevos[k] = v;
+      else if (actual !== v) conservados++;
+    }
+    setDatosFormulario({ ...datosFormulario, ...nuevos });
+
+    const avisos: string[] = [];
+    const sm = sistemaMedicionHoja(hoja);
+    const sistemaPrevio = sm && sm !== sistemaMedicion ? sistemaMedicion : null;
+    if (sm && sm !== sistemaMedicion) {
+      setSistemaMedicion(sm);
+      avisos.push(`Sistema de medición cambiado a ${sm === "Imperial" ? "pulgadas" : "milímetros"} según la hoja.`);
+    }
+    const otHoja = hoja.cabecera.ot.replace(/\D/g, "");
+    if (otHoja && otHoja !== String(ot?.ot ?? "").replace(/\D/g, "")) {
+      avisos.push(`La hoja dice OT ${hoja.cabecera.ot} y esta es la OT ${ot?.ot}: verificá que sea la hoja correcta.`);
+    }
+
+    // Cabecera del formulario (fecha, evaluado por, recomendaciones generales).
+    const valores = form.getFieldsValue();
+    const cab: Record<string, unknown> = {};
+    const fecha = /^\d{4}-\d{2}-\d{2}$/.test(hoja.cabecera.fecha_evaluacion) ? dayjs(hoja.cabecera.fecha_evaluacion) : null;
+    if (!valores.fecha_evaluacion && fecha?.isValid()) cab.fecha_evaluacion = fecha;
+    const nombreHoja = hoja.cabecera.evaluado_por.trim();
+    if (!valores.evaluado_por && nombreHoja) {
+      const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      const partes = norm(nombreHoja).split(/\s+/).filter((x) => x.length > 2);
+      const match = trabajadores.find((t) => partes.length > 0 && partes.every((x) => norm(t.nombre).includes(x)));
+      if (match) cab.evaluado_por = match.nombre;
+      else avisos.push(`"Evaluado por: ${nombreHoja}" no coincide con ningún trabajador; elegilo a mano.`);
+    }
+    const sellos = textoSellosHoja(hoja);
+    if (sellos && !valores.recomendaciones_general) cab.recomendaciones_general = sellos;
+    if (Object.keys(cab).length > 0) form.setFieldsValue(cab);
+
+    setDirty(true);
+    setHojaEnEspera(null);
+    setLecturaHoja({
+      archivo,
+      llenados: Object.keys(nuevos).length + Object.keys(cab).length,
+      conservados,
+      dudas: hoja.dudas ?? [],
+      avisos,
+      deshacer: { claves: Object.keys(nuevos), camposCabecera: Object.keys(cab), sistemaPrevio, adjuntoIds },
+    });
+    message.success("Hoja leída: revisá los valores antes de guardar");
+  };
+
+  /** Borra de Adjuntos los archivos subidos por la lectura. Devuelve cuántos fallaron. */
+  const borrarAdjuntosHoja = async (ids: number[]) => {
+    let fallidos = 0;
+    for (const id of ids) {
+      const r = await fetch(`/api/ordenes-trabajo/${otId}/adjuntos?adjuntoId=${id}`, { method: "DELETE" }).catch(() => null);
+      if (!r?.ok) fallidos++;
+    }
+    return fallidos;
+  };
+
+  const descartarHojaEnEspera = async () => {
+    if (!hojaEnEspera) return;
+    const fallidos = await borrarAdjuntosHoja(hojaEnEspera.adjuntoIds);
+    setHojaEnEspera(null);
+    if (fallidos) message.warning("No se llenó nada, pero no se pudo borrar el archivo de Adjuntos: borralo a mano");
+    else message.success("Hoja descartada: no se llenó nada y el archivo se borró de Adjuntos");
+  };
+
+  /** Quita lo que llenó la última lectura (solo eso) y borra su archivo de Adjuntos. */
+  const deshacerLectura = () => {
+    if (!lecturaHoja) return;
+    const { claves, camposCabecera, sistemaPrevio, adjuntoIds } = lecturaHoja.deshacer;
+    Modal.confirm({
+      title: "¿Deshacer la lectura de la hoja?",
+      content: `Se vacían los ${claves.length + camposCabecera.length} campo(s) que llenó la lectura (aunque los hayas corregido después) y se borra de Adjuntos el archivo subido. Lo que ya estaba cargado antes no se toca. Después podés subir la hoja correcta.`,
+      okText: "Deshacer",
+      okButtonProps: { danger: true },
+      cancelText: "Cancelar",
+      width: modalWidth(screens, 480),
+      onOk: async () => {
+        setDatosFormulario((prev) => {
+          const sig = { ...prev };
+          for (const k of claves) delete sig[k];
+          return sig;
+        });
+        if (camposCabecera.length > 0) form.setFieldsValue(Object.fromEntries(camposCabecera.map((k) => [k, undefined])));
+        if (sistemaPrevio) setSistemaMedicion(sistemaPrevio);
+        setDirty(true);
+        setLecturaHoja(null);
+        const fallidos = await borrarAdjuntosHoja(adjuntoIds);
+        if (fallidos) message.warning("Campos vaciados, pero no se pudo borrar el archivo de Adjuntos: borralo a mano");
+        else message.success("Lectura deshecha: subí la hoja correcta");
+      },
+    });
   };
 
   const handleGenerarWord = async () => {
@@ -985,8 +1068,39 @@ export default function EvaluacionPage() {
                 en Adjuntos de la OT (Evaluación). Después: revisá → <b>Guardar Hoja</b> (borrador) →{" "}
                 <b>Descargar Word</b> para ver el informe → <b>Enviar a revisión</b>.
               </Text>
+              {hojaEnEspera && (
+                <Alert
+                  style={{ marginTop: 12 }}
+                  type="error"
+                  showIcon
+                  title={`${hojaEnEspera.archivo}: parece que no es la hoja correcta. No se llenó nada.`}
+                  description={
+                    <ul style={{ margin: 0, paddingLeft: 18 }}>
+                      {hojaEnEspera.problemas.map((p, i) => <li key={i}>{p}</li>)}
+                    </ul>
+                  }
+                  action={
+                    <Space orientation="vertical">
+                      <Button size="small" danger onClick={() => void descartarHojaEnEspera()}>
+                        Descartar y borrar archivo
+                      </Button>
+                      <Button
+                        size="small"
+                        onClick={() => aplicarHoja(hojaEnEspera.hoja, hojaEnEspera.archivo, hojaEnEspera.adjuntoIds)}
+                      >
+                        Es correcta, llenar igual
+                      </Button>
+                    </Space>
+                  }
+                />
+              )}
               {lecturaHoja && (
                 <Alert
+                  action={
+                    <Button size="small" danger onClick={deshacerLectura}>
+                      Deshacer lectura
+                    </Button>
+                  }
                   style={{ marginTop: 12 }}
                   type={lecturaHoja.dudas.length > 0 || lecturaHoja.avisos.length > 0 ? "warning" : "info"}
                   showIcon
