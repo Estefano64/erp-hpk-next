@@ -19,6 +19,7 @@ import { getAuditUser } from "@/lib/audit";
 import { parseDateOnly } from "@/lib/dates";
 import { prisma, cargarSer, historialServicio, serializarEnvio, SELECT_ENVIO } from "@/lib/servicios-externos-server";
 import { puedeEnviar, SERVICIO_ESTADO_LABELS, estadoServicio } from "@/lib/servicios-externos";
+import { alinearSeguimientoConOC } from "@/lib/servicios-externos-acciones";
 
 const Schema = z.object({
   repuesto_ids: z.array(z.coerce.number().int().positive()).min(1).max(100),
@@ -85,6 +86,21 @@ export async function POST(req: NextRequest) {
             (loteId ? ` — envío conjunto de ${ids.length} servicios` : ""),
           usuario,
         );
+        // Si el servicio YA tiene OC, la cotización ya fue aceptada (misma
+        // regla que crear-oc): sin esto, una salida registrada después de la
+        // OC quedaba "en cotización" y no dejaba registrar la llegada
+        // (OC 260422, OI003126-57, 2026-12-22).
+        if (ser.po_id != null) {
+          const compra = await tx.compra.findUnique({
+            where: { id: ser.po_id }, select: { id: true, numero_po: true, status_oc_codigo: true },
+          });
+          if (compra && compra.status_oc_codigo !== "ANULADO") {
+            await alinearSeguimientoConOC(tx, ser.id, { id: compra.id, numero_po: compra.numero_po }, usuario);
+            const actualizado = await tx.servicioEnvio.findUnique({ where: { id: envio.id }, select: SELECT_ENVIO });
+            creados.push(serializarEnvio(actualizado ?? envio));
+            continue;
+          }
+        }
         creados.push(serializarEnvio(envio));
       }
       return creados;
