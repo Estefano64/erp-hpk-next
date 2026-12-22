@@ -633,7 +633,7 @@ export default function RequerimientosPage() {
       unidad_medida: r.unidad_medida ?? undefined,
       material_codigo: r.material_codigo ?? undefined,
       fabricante_codigo: undefined, // OTRepuesto no tiene fabricante directo
-      fecha_requerida: r.fecha_requerida ? dayjs(r.fecha_requerida) : null,
+      fecha_requerida: r.fecha_requerida ? dayjs(dateOnlyLocal(r.fecha_requerida)) : null,
       observaciones: undefined,
     });
     setEditOpen(true);

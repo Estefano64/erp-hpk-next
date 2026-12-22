@@ -73,7 +73,7 @@ import { uploadToR2 } from "@/lib/r2-client";
 import { useResponsive, modalWidth } from "@/lib/responsive";
 import dayjs, { Dayjs } from "dayjs";
 
-import { formatDateOnly } from "@/lib/dates";
+import { dateOnlyLocal, formatDateOnly } from "@/lib/dates";
 import { mensajeErrorApi } from "@/lib/api-error";
 import { formatOtCodigo, formatOtInternaCodigo } from "@/lib/ot-formato";
 import { R2FileLink } from "@/components/R2FileLink";
@@ -1085,7 +1085,8 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
       precios[r.id] = Number.isFinite(p) && p > 0 ? p : 0;
       const c = Number(r.cantidad ?? 0);
       cantidades[r.id] = Number.isFinite(c) ? c : 0;
-      fechas[r.id] = r.fecha_requerida ? dayjs(r.fecha_requerida) : null;
+      // dateOnlyLocal: fecha solo-día = medianoche UTC; dayjs() directo la corría al día anterior en Lima.
+      fechas[r.id] = r.fecha_requerida ? dayjs(dateOnlyLocal(r.fecha_requerida)) : null;
       // Descripción inicial: la que va a aparecer en el PDF de la OC. Por
       // defecto = código + descripción del material (igual que el render
       // de columna antes).
@@ -1117,7 +1118,7 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
     // 07/07' arriba y 'Fecha entrega esperada 16/07' abajo, dos fechas
     // distintas para la misma OC. Ahora arrancan sincronizadas.
     const fechaInicial = selectedRecords[0]?.fecha_requerida
-      ? dayjs(selectedRecords[0].fecha_requerida)
+      ? dayjs(dateOnlyLocal(selectedRecords[0].fecha_requerida))
       : dayjs().add(15, "day");
     // Proveedor prellenado si toda la selección ya lo tiene y es el mismo
     // (en un SER: el de la cotización aceptada en el seguimiento, no hace

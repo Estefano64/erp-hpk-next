@@ -15,7 +15,7 @@ import {
 import { descargarFormatoRequerimiento, leerExcelRequerimiento, MAX_ITEMS_REQ } from "@/lib/requerimientos-excel";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
-import { formatDateOnly } from "@/lib/dates";
+import { dateOnlyLocal, formatDateOnly } from "@/lib/dates";
 import { brand } from "@/lib/theme";
 import { useResponsive, modalWidth } from "@/lib/responsive";
 import { useCachedFetch } from "@/lib/useCachedFetch";
@@ -976,7 +976,7 @@ export default function OTRequerimientosTab({
       descripcion: r.descripcion ?? matFromCat?.descripcion ?? "",
       unidad_medida: r.unidad_medida ?? matFromCat?.unidad_medida_codigo ?? undefined,
       fabricante_codigo: r.fabricante_codigo ?? matFromCat?.fabricante_codigo ?? undefined,
-      fecha_requerida: r.fecha_requerida ? dayjs(r.fecha_requerida) : null,
+      fecha_requerida: r.fecha_requerida ? dayjs(dateOnlyLocal(r.fecha_requerida)) : null,
       observaciones: r.observaciones ?? undefined,
       precio_unitario: r.precio_unitario != null ? Number(r.precio_unitario) : undefined,
       moneda: r.moneda ?? "USD",
