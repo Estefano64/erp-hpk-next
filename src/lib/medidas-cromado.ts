@@ -48,7 +48,9 @@ export interface PiezaCromado {
 
 /** ¿El SER es un servicio de cromado? Se detecta por la descripción. */
 export function esServicioCromado(tipoCodigo: string | null | undefined, descripcion: string | null | undefined): boolean {
-  return tipoCodigo === "SER" && /crom/i.test(descripcion ?? "");
+  // (?<!mi): "micrometro" también contiene "crom" (SER de calibración de
+  // micrómetro en OI003126-103 se tomaba por cromado y pedía la pieza).
+  return tipoCodigo === "SER" && /(?<!mi)crom/i.test(descripcion ?? "");
 }
 
 function fmt(n: number, unidad: string): string {
