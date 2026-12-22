@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   Typography,
@@ -20,6 +20,7 @@ import {
   Tag,
   Alert,
   Modal,
+  Checkbox,
 } from "antd";
 import {
   ArrowLeftOutlined,
@@ -63,6 +64,8 @@ import {
   type HojaEvaluacionLeida,
   MODELOS_CON_LECTURA_HOJA,
   hojaLeidaADatosFormulario,
+  etiquetaCampoHoja,
+  esTextoHoja,
   sistemaMedicionHoja,
   textoSellosHoja,
 } from "@/lib/hoja-evaluacion-escaneada";
@@ -195,9 +198,22 @@ export default function EvaluacionPage() {
     conservados: number;
     dudas: string[];
     avisos: string[];
-    // Para "Deshacer lectura": lo que la lectura puso (y nada más).
-    deshacer: { claves: string[]; camposCabecera: string[]; sistemaPrevio: string | null; adjuntoIds: number[] };
+    // Campos ya cargados donde la hoja dice OTRA cosa (ej. se volvió a subir
+    // la hoja corregida): el usuario elige cuáles reemplazar.
+    diferencias: { clave: string; actual: unknown; hoja: unknown }[];
+    // Escaneo de la lectura anterior (en esta pantalla): se ofrece borrarlo.
+    adjuntosAnteriores: number[];
+    // Para "Deshacer lectura": lo que la lectura puso o reemplazó (y nada más).
+    deshacer: {
+      claves: string[];
+      previos: Record<string, unknown>;
+      camposCabecera: string[];
+      sistemaPrevio: string | null;
+      adjuntoIds: number[];
+    };
   } | null>(null);
+  const [difMarcadas, setDifMarcadas] = useState<string[]>([]);
+  const adjuntosUltimaLectura = useRef<number[]>([]);
   // Hoja leída que NO parece de esta OT / no es hoja de cilindro: queda en
   // espera hasta que el usuario elija "Llenar igual" o "Descartar".
   const [hojaEnEspera, setHojaEnEspera] = useState<{
@@ -496,12 +512,15 @@ export default function EvaluacionPage() {
     const prefijo = PREFIJO_MODELO_EVALUACION[modeloEvaluacion] ?? "t1";
     const leidos = hojaLeidaADatosFormulario(hoja, prefijo);
     const nuevos: Record<string, unknown> = {};
-    let conservados = 0;
+    const diferencias: { clave: string; actual: unknown; hoja: unknown }[] = [];
+    const mismoValor = (a: unknown, b: unknown) =>
+      typeof b === "number" ? Number(a) === b : String(a).trim() === String(b).trim();
     for (const [k, v] of Object.entries(leidos)) {
       const actual = datosFormulario[k];
       if (actual == null || actual === "") nuevos[k] = v;
-      else if (actual !== v) conservados++;
+      else if (!mismoValor(actual, v)) diferencias.push({ clave: k, actual, hoja: v });
     }
+    const conservados = diferencias.length;
     setDatosFormulario({ ...datosFormulario, ...nuevos });
 
     const avisos: string[] = [];
@@ -535,13 +554,20 @@ export default function EvaluacionPage() {
 
     setDirty(true);
     setHojaEnEspera(null);
+    const adjuntosAnteriores = adjuntosUltimaLectura.current.filter((id) => !adjuntoIds.includes(id));
+    adjuntosUltimaLectura.current = adjuntoIds;
+    // Medidas y estados distintos vienen marcados (la hoja corregida manda);
+    // los textos no: quien digita suele redactarlos distinto al papel.
+    setDifMarcadas(diferencias.filter((d) => !esTextoHoja(d.clave)).map((d) => d.clave));
     setLecturaHoja({
       archivo,
       llenados: Object.keys(nuevos).length + Object.keys(cab).length,
       conservados,
       dudas: hoja.dudas ?? [],
       avisos,
-      deshacer: { claves: Object.keys(nuevos), camposCabecera: Object.keys(cab), sistemaPrevio, adjuntoIds },
+      diferencias,
+      adjuntosAnteriores,
+      deshacer: { claves: Object.keys(nuevos), previos: {}, camposCabecera: Object.keys(cab), sistemaPrevio, adjuntoIds },
     });
     message.success("Hoja leída: revisá los valores antes de guardar");
   };
@@ -564,13 +590,43 @@ export default function EvaluacionPage() {
     else message.success("Hoja descartada: no se llenó nada y el archivo se borró de Adjuntos");
   };
 
+  /** Reemplaza los campos marcados por el valor que trae la hoja. */
+  const usarValoresHoja = () => {
+    if (!lecturaHoja || difMarcadas.length === 0) return;
+    const usar = lecturaHoja.diferencias.filter((d) => difMarcadas.includes(d.clave));
+    setDatosFormulario((prev) => ({ ...prev, ...Object.fromEntries(usar.map((d) => [d.clave, d.hoja])) }));
+    const previos = { ...lecturaHoja.deshacer.previos };
+    for (const d of usar) if (!(d.clave in previos)) previos[d.clave] = d.actual;
+    setLecturaHoja({
+      ...lecturaHoja,
+      llenados: lecturaHoja.llenados + usar.length,
+      conservados: lecturaHoja.conservados - usar.length,
+      diferencias: lecturaHoja.diferencias.filter((d) => !difMarcadas.includes(d.clave)),
+      deshacer: { ...lecturaHoja.deshacer, previos },
+    });
+    setDifMarcadas([]);
+    setDirty(true);
+    message.success(`${usar.length} campo(s) reemplazado(s) con lo de la hoja`);
+  };
+
+  const borrarEscaneoAnterior = async () => {
+    if (!lecturaHoja) return;
+    const fallidos = await borrarAdjuntosHoja(lecturaHoja.adjuntosAnteriores);
+    setLecturaHoja({ ...lecturaHoja, adjuntosAnteriores: [] });
+    if (fallidos) message.warning("No se pudo borrar el escaneo anterior de Adjuntos: borralo a mano");
+    else message.success("Escaneo anterior borrado de Adjuntos");
+  };
+
   /** Quita lo que llenó la última lectura (solo eso) y borra su archivo de Adjuntos. */
   const deshacerLectura = () => {
     if (!lecturaHoja) return;
-    const { claves, camposCabecera, sistemaPrevio, adjuntoIds } = lecturaHoja.deshacer;
+    const { claves, previos, camposCabecera, sistemaPrevio, adjuntoIds } = lecturaHoja.deshacer;
+    const nPrevios = Object.keys(previos).length;
     Modal.confirm({
       title: "¿Deshacer la lectura de la hoja?",
-      content: `Se vacían los ${claves.length + camposCabecera.length} campo(s) que llenó la lectura (aunque los hayas corregido después) y se borra de Adjuntos el archivo subido. Lo que ya estaba cargado antes no se toca. Después podés subir la hoja correcta.`,
+      content: `Se vacían los ${claves.length + camposCabecera.length} campo(s) que llenó la lectura (aunque los hayas corregido después)${
+        nPrevios ? `, ${nPrevios} campo(s) reemplazado(s) vuelven a su valor anterior` : ""
+      } y se borra de Adjuntos el archivo subido. Lo demás no se toca. Después podés subir la hoja correcta.`,
       okText: "Deshacer",
       okButtonProps: { danger: true },
       cancelText: "Cancelar",
@@ -579,12 +635,13 @@ export default function EvaluacionPage() {
         setDatosFormulario((prev) => {
           const sig = { ...prev };
           for (const k of claves) delete sig[k];
-          return sig;
+          return { ...sig, ...previos };
         });
         if (camposCabecera.length > 0) form.setFieldsValue(Object.fromEntries(camposCabecera.map((k) => [k, undefined])));
         if (sistemaPrevio) setSistemaMedicion(sistemaPrevio);
         setDirty(true);
         setLecturaHoja(null);
+        adjuntosUltimaLectura.current = [];
         const fallidos = await borrarAdjuntosHoja(adjuntoIds);
         if (fallidos) message.warning("Campos vaciados, pero no se pudo borrar el archivo de Adjuntos: borralo a mano");
         else message.success("Lectura deshecha: subí la hoja correcta");
@@ -1102,19 +1159,58 @@ export default function EvaluacionPage() {
                     </Button>
                   }
                   style={{ marginTop: 12 }}
-                  type={lecturaHoja.dudas.length > 0 || lecturaHoja.avisos.length > 0 ? "warning" : "info"}
+                  type={
+                    lecturaHoja.dudas.length + lecturaHoja.avisos.length + lecturaHoja.diferencias.length > 0 ? "warning" : "info"
+                  }
                   showIcon
                   closable
                   onClose={() => setLecturaHoja(null)}
                   title={`${lecturaHoja.archivo}: ${lecturaHoja.llenados} campo(s) llenado(s)${
-                    lecturaHoja.conservados > 0 ? ` · ${lecturaHoja.conservados} ya tenían otro valor y no se tocaron` : ""
+                    lecturaHoja.conservados > 0 ? ` · ${lecturaHoja.conservados} ya tenían otro valor (ver abajo)` : ""
                   }. Revisá cada valor contra la hoja antes de guardar.`}
                   description={
-                    lecturaHoja.dudas.length + lecturaHoja.avisos.length > 0 ? (
-                      <ul style={{ margin: 0, paddingLeft: 18 }}>
-                        {lecturaHoja.avisos.map((a, i) => <li key={`a${i}`}>{a}</li>)}
-                        {lecturaHoja.dudas.map((d, i) => <li key={`d${i}`}>Revisar: {d}</li>)}
-                      </ul>
+                    lecturaHoja.dudas.length + lecturaHoja.avisos.length + lecturaHoja.diferencias.length +
+                      lecturaHoja.adjuntosAnteriores.length > 0 ? (
+                      <>
+                        {lecturaHoja.diferencias.length > 0 && (
+                          <div style={{ marginBottom: 8 }}>
+                            <Text strong>La hoja dice otra cosa en estos campos ya cargados:</Text>
+                            <Checkbox.Group
+                              style={{ display: "flex", flexDirection: "column", margin: "4px 0 8px" }}
+                              value={difMarcadas}
+                              onChange={(v) => setDifMarcadas(v as string[])}
+                              options={lecturaHoja.diferencias.map((d) => {
+                                const corto = (x: unknown) => {
+                                  const t = String(x ?? "");
+                                  return t.length > 60 ? `${t.slice(0, 60)}…` : t;
+                                };
+                                return {
+                                  value: d.clave,
+                                  label: (
+                                    <span>
+                                      {etiquetaCampoHoja(d.clave)}: cargado <b>{corto(d.actual)}</b> → hoja <b>{corto(d.hoja)}</b>
+                                    </span>
+                                  ),
+                                };
+                              })}
+                            />
+                            <Button size="small" type="primary" disabled={difMarcadas.length === 0} onClick={usarValoresHoja}>
+                              Usar lo de la hoja en los {difMarcadas.length} marcado(s)
+                            </Button>
+                          </div>
+                        )}
+                        {lecturaHoja.dudas.length + lecturaHoja.avisos.length > 0 && (
+                          <ul style={{ margin: 0, paddingLeft: 18 }}>
+                            {lecturaHoja.avisos.map((a, i) => <li key={`a${i}`}>{a}</li>)}
+                            {lecturaHoja.dudas.map((d, i) => <li key={`d${i}`}>Revisar: {d}</li>)}
+                          </ul>
+                        )}
+                        {lecturaHoja.adjuntosAnteriores.length > 0 && (
+                          <Button size="small" type="link" danger style={{ paddingLeft: 0 }} onClick={() => void borrarEscaneoAnterior()}>
+                            Borrar de Adjuntos el escaneo anterior de esta hoja
+                          </Button>
+                        )}
+                      </>
                     ) : undefined
                   }
                 />

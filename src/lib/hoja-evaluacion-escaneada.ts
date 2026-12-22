@@ -161,3 +161,32 @@ export function sistemaMedicionHoja(h: HojaEvaluacionLeida): "Imperial" | "Metri
   if (h.cabecera.sistema_medicion === "milimetrico") return "Metrico";
   return null;
 }
+
+const ETIQUETAS_EXTRA: Record<string, string> = {
+  cil_tomas: "CILINDRO Tomas",
+  cil_roscada: "CILINDRO Est. de roscas",
+  cil_ndt: "CILINDRO Pasa a NDT",
+  vas_ndt: "VÁSTAGO Pasa a NDT",
+  tapa_ndt: "TAPA Pasa a NDT",
+  pis_ndt: "PISTÓN Pasa a NDT",
+  cil_resultado: "CILINDRO Resultado",
+  cil_recomendaciones: "CILINDRO Recomendaciones",
+  vas_resultado: "VÁSTAGO Resultado",
+  vas_recomendaciones: "VÁSTAGO Recomendaciones",
+  tapa_resultado: "TAPA Resultado",
+  tapa_recomendaciones: "TAPA Recomendaciones",
+  pis_resultado: "PISTÓN Resultado",
+  pis_recomendaciones: "PISTÓN Recomendaciones",
+};
+const ETIQUETAS_HOJA: Record<string, string> = { ...Object.fromEntries(CAMPOS_MEDIDA_HOJA), ...ETIQUETAS_EXTRA };
+
+/** Nombre legible de una clave de datos_formulario ("t1_vas_lcro" → "VÁSTAGO E: Longitud Cromo"). */
+export function etiquetaCampoHoja(clave: string): string {
+  const sinPrefijo = clave.replace(/^t\d+_/, "");
+  return ETIQUETAS_HOJA[sinPrefijo] ?? sinPrefijo;
+}
+
+/** true si la clave es un texto libre (resultado / recomendaciones). */
+export function esTextoHoja(clave: string): boolean {
+  return /_(resultado|recomendaciones)$/.test(clave);
+}
