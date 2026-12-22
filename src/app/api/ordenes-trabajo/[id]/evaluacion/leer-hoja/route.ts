@@ -76,7 +76,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   try {
     const client = new Anthropic();
     const response = await client.beta.messages.parse({
-      model: "claude-sonnet-5-5",
+      model: "claude-sonnet-5-6",
       max_tokens: 16000,
       output_config: { effort: "high", format: betaZodOutputFormat(HojaEvaluacionLeidaSchema) },
       // Si el modelo declina por un falso positivo de seguridad, el API
