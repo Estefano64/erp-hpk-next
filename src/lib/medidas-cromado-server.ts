@@ -9,6 +9,7 @@ import { PREFIJO_MODELO_EVALUACION, VAS } from "./evaluacion-campos";
 import {
   esServicioCromado, observacionesConMedidas, textoMedidasCromado, piezasCromado, asignarPiezasCromado,
   lineaPiezaCromado, observacionesConLinea, type MedidasCromado, type EtapaCromado,
+  esBarraCromada, esCromadoVastago, conflictoBarraVastago, type ItemBarraVastago,
 } from "./medidas-cromado";
 
 type Row = {
@@ -190,4 +191,41 @@ async function sincronizarTelescopico(otId: number, m: MedidasCromado, usuario?:
     });
   }
   return n;
+}
+
+/**
+ * Bloqueo barra cromada vs cromado de vástago en una OT EXTERNA. `nuevos` son
+ * los ítems que se crean (con material_codigo si son MAC) o se envían
+ * (`idsPropios` para no compararlos consigo mismos). Devuelve el mensaje de
+ * error o null.
+ */
+export async function verificarBarraVastago(
+  tx: Pick<typeof prisma, "oTRepuesto" | "material">,
+  otId: number,
+  nuevos: { tipo_codigo?: string | null; descripcion?: string | null; material_codigo?: string | null; nro_req?: string | null; item_req?: number | null; observaciones?: string | null }[],
+  idsPropios: number[] = [],
+): Promise<string | null> {
+  const codigos = [...new Set(nuevos.map((n) => n.material_codigo).filter((c): c is string => !!c))];
+  const mats = codigos.length
+    ? await tx.material.findMany({ where: { codigo: { in: codigos } }, select: { codigo: true, descripcion: true } })
+    : [];
+  const descMat = new Map(mats.map((m) => [m.codigo, m.descripcion]));
+  const nuevosItems: ItemBarraVastago[] = nuevos.map((n) => ({ ...n, material_descripcion: n.material_codigo ? descMat.get(n.material_codigo) ?? null : null }));
+  if (!nuevosItems.some((i) => esBarraCromada(i) || esCromadoVastago(i))) return null;
+  const existentes = await tx.oTRepuesto.findMany({
+    where: {
+      ot_id: otId,
+      ...(idsPropios.length ? { id: { notIn: idsPropios } } : {}),
+      OR: [{ status_requerimiento_codigo: null }, { status_requerimiento_codigo: { notIn: ["ANULADO", "DESAPROBADO"] } }],
+      AND: [{ OR: [{ solo_para_oc: false }, { solo_para_oc: null }] }],
+    },
+    select: {
+      id: true, nro_req: true, item_req: true, tipo_codigo: true, descripcion: true, oc_descripcion: true, observaciones: true,
+      material: { select: { descripcion: true } },
+    },
+  });
+  return conflictoBarraVastago(
+    nuevosItems,
+    existentes.map((e) => ({ ...e, material_descripcion: e.material?.descripcion ?? null })),
+  );
 }

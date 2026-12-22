@@ -5,6 +5,7 @@ import { recalcularRecursosStatusDesdeRep } from "@/lib/recursos-ot";
 
 import { parseInt4Safe } from "@/lib/ot-formato";
 import { faltaMedidaCromado, mensajeFaltaMedidaCromado, faltaPiezaCromado, mensajeFaltaPiezaCromado } from "@/lib/medidas-cromado";
+import { verificarBarraVastago } from "@/lib/medidas-cromado-server";
 type Ctx = { params: Promise<{ id: string }> };
 
 // POST /api/requerimientos/[id]/enviar-a-aprobacion
@@ -26,6 +27,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         tipo_codigo: true,
         descripcion: true,
         observaciones: true,
+        id: true,
+        material_codigo: true,
       },
     });
     if (!current) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
@@ -50,6 +53,12 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 
     if (faltaMedidaCromado(current)) {
       return NextResponse.json({ error: mensajeFaltaMedidaCromado([current]) }, { status: 400 });
+    }
+
+    // Barra cromada y cromado de vástago: es una u otra (solo OT externa, 2026-12-22).
+    if (current.ot_id != null) {
+      const choqueBarra = await verificarBarraVastago(prisma, current.ot_id, [current], [current.id]);
+      if (choqueBarra) return NextResponse.json({ error: choqueBarra }, { status: 400 });
     }
 
     const updated = await prisma.$transaction(async (tx) => {

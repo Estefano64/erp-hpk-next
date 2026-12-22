@@ -5,6 +5,7 @@ import { recalcularRecursosStatusOT } from "@/lib/recursos-ot";
 
 import { parseInt4Safe } from "@/lib/ot-formato";
 import { faltaMedidaCromado, mensajeFaltaMedidaCromado, faltaPiezaCromado, mensajeFaltaPiezaCromado } from "@/lib/medidas-cromado";
+import { verificarBarraVastago } from "@/lib/medidas-cromado-server";
 type Ctx = { params: Promise<{ id: string; nro_req: string }> };
 
 // POST /api/ordenes-trabajo/[id]/requerimientos/[nro_req]/enviar
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const result = await prisma.$transaction(async (tx) => {
       const items = await tx.oTRepuesto.findMany({
         where: { ot_id: otId, nro_req: nroReq },
-        select: { id: true, status_requerimiento_codigo: true, fecha_requerida: true, descripcion: true, item_req: true, tipo_codigo: true, observaciones: true },
+        select: { id: true, status_requerimiento_codigo: true, fecha_requerida: true, descripcion: true, item_req: true, tipo_codigo: true, observaciones: true, nro_req: true, material_codigo: true },
       });
       if (items.length === 0) {
         throw new Error("NOT_FOUND");
@@ -54,6 +55,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       if (sinMedida.length > 0) {
         throw Object.assign(new Error("FECHA_REQ_FALTA"), { detail: mensajeFaltaMedidaCromado(sinMedida) });
       }
+      // Barra cromada y cromado de vástago: es una u otra en la OT (2026-12-22).
+      const choqueBarra = await verificarBarraVastago(tx, otId, borradores, borradores.map((b) => b.id));
+      if (choqueBarra) throw Object.assign(new Error("FECHA_REQ_FALTA"), { detail: choqueBarra });
       await tx.oTRepuesto.updateMany({
         where: { id: { in: borradores.map((b) => b.id) } },
         data: {

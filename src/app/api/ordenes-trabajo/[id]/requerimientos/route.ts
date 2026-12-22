@@ -6,7 +6,7 @@ import { faltaPiezaCromado, mensajeFaltaPiezaCromado } from "@/lib/medidas-croma
 import { getAuditUser } from "@/lib/audit";
 import { nextNroReqExterna, nextItemReq } from "@/lib/requerimientos";
 import { parseDateOnly } from "@/lib/dates";
-import { sincronizarObservacionesCromado } from "@/lib/medidas-cromado-server";
+import { sincronizarObservacionesCromado, verificarBarraVastago } from "@/lib/medidas-cromado-server";
 
 import { parseInt4Safe } from "@/lib/ot-formato";
 type Ctx = { params: Promise<{ id: string }> };
@@ -81,6 +81,9 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     if (faltaPiezaCromado(d)) {
       return NextResponse.json({ error: mensajeFaltaPiezaCromado([{ descripcion: d.descripcion }]) }, { status: 400 });
     }
+    // Barra cromada y cromado de vástago: es una u otra en la OT (2026-12-22).
+    const choqueBarra = await verificarBarraVastago(prisma, otId, [d]);
+    if (choqueBarra) return NextResponse.json({ error: choqueBarra }, { status: 400 });
 
     // Si es MAC y viene material_codigo, resolver material_id
     let material_id: number | null = null;

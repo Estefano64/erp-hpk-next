@@ -336,3 +336,55 @@ export function avisosCromado(id: number, vigentes: CromadoVigente[]): string[] 
   }
   return avisos;
 }
+
+// ── Barra cromada vs cromado de vástago (2026-12-22) ────────────────────
+// Regla del taller: o se cambia el vástago por una BARRA CROMADA nueva, o se
+// croma el vástago existente; nunca las dos en la misma OT. Se BLOQUEA al
+// crear y al enviar a aprobación (solo OT externa: la interna junta varios
+// cilindros). Otras barras (VCL, perforada) no cuentan: con una barra VCL se
+// fabrica el vástago nuevo y después se croma (OT 412326).
+
+export interface ItemBarraVastago {
+  id?: number;
+  nro_req?: string | null;
+  item_req?: number | null;
+  tipo_codigo?: string | null;
+  descripcion?: string | null;
+  oc_descripcion?: string | null;
+  observaciones?: string | null;
+  material_descripcion?: string | null;
+}
+
+export function esBarraCromada(i: ItemBarraVastago): boolean {
+  return [i.descripcion, i.material_descripcion, i.oc_descripcion].some((t) => /barra\s*cromad/i.test(t ?? ""));
+}
+
+export function esCromadoVastago(i: ItemBarraVastago): boolean {
+  if (!esServicioCromado(i.tipo_codigo, i.descripcion)) return false;
+  return piezaDeCromado({ descripcion: i.descripcion ?? null, oc_descripcion: i.oc_descripcion ?? null, observaciones: i.observaciones ?? null }) === "Vástago";
+}
+
+/**
+ * Mensaje de bloqueo si los `nuevos` (lo que se crea o se envía) chocan con
+ * lo ya pedido en la OT (`existentes`, vigentes y sin los propios `nuevos`) o
+ * entre sí. null = sin conflicto.
+ */
+export function conflictoBarraVastago(nuevos: ItemBarraVastago[], existentes: ItemBarraVastago[]): string | null {
+  const ref = (i: ItemBarraVastago) => (i.nro_req ? `${i.nro_req} ítem ${i.item_req ?? "?"}` : `"${(i.descripcion ?? "").slice(0, 40)}"`);
+  const lista = (xs: ItemBarraVastago[]) => xs.slice(0, 3).map(ref).join(", ") + (xs.length > 3 ? ` y ${xs.length - 3} más` : "");
+  const nBarra = nuevos.filter(esBarraCromada);
+  const nVas = nuevos.filter(esCromadoVastago);
+  if (nBarra.length && nVas.length) {
+    return "No pueden ir juntos BARRA CROMADA y cromado de VÁSTAGO: es una u otra (o se cambia el vástago por la barra, o se croma el vástago).";
+  }
+  const final = " Es una u otra: si cambió el plan, anulá primero ese requerimiento.";
+  if (nVas.length) {
+    const barras = existentes.filter(esBarraCromada);
+    if (barras.length) return `No se puede pedir cromado de VÁSTAGO: la OT ya tiene BARRA CROMADA pedida (${lista(barras)}).${final}`;
+  }
+  if (nBarra.length) {
+    const vas = existentes.filter(esCromadoVastago);
+    if (vas.length) return `No se puede pedir BARRA CROMADA: la OT ya tiene cromado de VÁSTAGO pedido (${lista(vas)}).${final}`;
+  }
+  return null;
+}
