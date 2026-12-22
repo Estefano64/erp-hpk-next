@@ -37,6 +37,14 @@ import {
   ServicioEstadoCell, ServicioSeguimientoDrawer, useServicioSeguimiento, type ServicioSer,
 } from "@/components/modules/servicios/ServicioSeguimiento";
 
+// Cantidad efectiva: con OC manda la de la OC (oc_cantidad), igual que el
+// precio. Antes la columna/subtotal usaban la del req → la OT decía 18 ×
+// 1,749 mientras la OC 260646 decía 20 × 1,749 (2026-12-22).
+function cantidadEfectiva(r: { cantidad: string; po_id: number | null; oc_cantidad?: string | null }): number {
+  if (r.po_id != null && r.oc_cantidad != null && Number.isFinite(Number(r.oc_cantidad))) return Number(r.oc_cantidad);
+  return Number(r.cantidad);
+}
+
 const { Text } = Typography;
 
 interface RequerimientoRow {
@@ -71,6 +79,8 @@ interface RequerimientoRow {
   // precio en la OC, queda acá sin pisar `precio_unitario` (el estimado del
   // requerimiento). Es el precio REAL al que se compró.
   oc_precio_unitario: string | null;
+  // Cantidad override desde el editor de OC (misma idea que el precio).
+  oc_cantidad?: string | null;
   es_adicional: boolean | null;
   observaciones: string | null;
   usuario_solicita: string;
@@ -1210,8 +1220,10 @@ export default function OTRequerimientosTab({
       else if (sr === "ANULADO") anulados++;
       if (r.po_id) conOC++;
       if (sr === "ANULADO" || sr === "DESAPROBADO") continue; // no cuentan en costo
-      const cant = Number(r.cantidad);
-      const pu = r.precio_unitario != null ? Number(r.precio_unitario) : null;
+      // Con OC mandan cantidad y precio de la OC (mismo criterio que las columnas).
+      const cant = cantidadEfectiva(r);
+      const pu = r.oc_precio_unitario != null ? Number(r.oc_precio_unitario)
+        : r.precio_unitario != null ? Number(r.precio_unitario) : null;
       const moneda = r.moneda ?? "USD";
       if (pu != null && Number.isFinite(pu)) {
         totalReal[moneda] = (totalReal[moneda] ?? 0) + cant * pu;
@@ -1326,13 +1338,21 @@ export default function OTRequerimientosTab({
     },
     {
       title: "Cant.", key: "qty", width: 90, align: "right",
-      sorter: (a, b) => Number(a.cantidad) - Number(b.cantidad),
-      filters: [...new Set(rows.map((r) => Number(r.cantidad)))]
+      sorter: (a, b) => cantidadEfectiva(a) - cantidadEfectiva(b),
+      filters: [...new Set(rows.map((r) => cantidadEfectiva(r)))]
         .sort((a, b) => a - b).map((v) => ({ text: String(v), value: String(v) })),
       filterSearch: true,
-      onFilter: (value, r) => String(Number(r.cantidad)) === value,
+      onFilter: (value, r) => String(cantidadEfectiva(r)) === value,
       render: (_, r) => {
-        const cant = Number(r.cantidad);
+        const cant = cantidadEfectiva(r);
+        const pedida = Number(r.cantidad);
+        if (Math.abs(cant - pedida) > 0.0001) {
+          return (
+            <Tooltip title={`Cantidad de la OC ${r.compra?.numero_po ?? ""}. Al pedirlo figuraba ${pedida.toLocaleString()}.`}>
+              <span style={{ borderBottom: `1px dotted ${brand.textSecondary}` }}>{cant.toLocaleString()}</span>
+            </Tooltip>
+          );
+        }
         // En interna mostramos la equivalencia cil↔gl como subline si aplica
         // (1 cil ≈ 55 gl y viceversa). Ayuda al usuario a leer sin convertir.
         if (kind === "interna") {
@@ -1378,14 +1398,14 @@ export default function OTRequerimientosTab({
     {
       title: "Subtotal", key: "subtotal", width: 130, align: "right",
       sorter: (a, b) => {
-        const pa = (precioEfectivo(a)?.precio ?? 0) * Number(a.cantidad);
-        const pb = (precioEfectivo(b)?.precio ?? 0) * Number(b.cantidad);
+        const pa = (precioEfectivo(a)?.precio ?? 0) * cantidadEfectiva(a);
+        const pb = (precioEfectivo(b)?.precio ?? 0) * cantidadEfectiva(b);
         return pa - pb;
       },
       render: (_, r) => {
         const eff = precioEfectivo(r);
         if (!eff) return <Text type="secondary">—</Text>;
-        const sub = eff.precio * Number(r.cantidad);
+        const sub = eff.precio * cantidadEfectiva(r);
         return (
           <Text strong style={{ fontSize: 12, color: eff.esEstimado ? "#888" : brand.navy }}>
             {eff.moneda} {fmtMonto(sub)}
@@ -2632,7 +2652,7 @@ function RequerimientosAgrupados({
         for (const it of items) {
           const sr = it.status_requerimiento_codigo;
           if (sr === "ANULADO" || sr === "DESAPROBADO") continue;
-          const cant = Number(it.cantidad);
+          const cant = cantidadEfectiva(it);
           let pu: number | null = null;
           // La moneda de la OC vinculada (compra.moneda_codigo) es la
           // fuente de verdad — pisa a it.moneda si difieren. Sin esto,
