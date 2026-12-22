@@ -1999,9 +1999,12 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
   };
 
   // ── Helpers para filtros tipo Excel ──
+  // Opciones de los filtros de columna = solo lo que está en la lista
+  // (pestaña, tipo, búsqueda y chips ya aplicados), no todo lo cargado
+  // (pedido 2026-12-22: el filtro de OT mostraba OTs que no estaban).
   const obtenerValoresUnicos = (campo: keyof Requerimiento): Array<{ text: string; value: string }> => {
     const set = new Set<string>();
-    allData.forEach((r) => {
+    filteredData.forEach((r) => {
       const v = r[campo];
       if (v !== null && v !== undefined && v !== "") set.add(String(v));
     });
@@ -2573,7 +2576,7 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
       dataIndex: "fecha_solicitud",
       width: 105,
       sorter: (a, b) => (a.fecha_solicitud || "").localeCompare(b.fecha_solicitud || ""),
-      filters: [...new Set(allData.map((r) => r.fecha_solicitud ? formatDateOnly(r.fecha_solicitud) : null).filter(Boolean) as string[])]
+      filters: [...new Set(filteredData.map((r) => r.fecha_solicitud ? formatDateOnly(r.fecha_solicitud) : null).filter(Boolean) as string[])]
         .sort().map((v) => ({ text: v, value: v })),
       filterSearch: true,
       onFilter: (value, r) => (r.fecha_solicitud ? formatDateOnly(r.fecha_solicitud) : "") === value,
@@ -2585,7 +2588,7 @@ function RequerimientosDetalleInner({ embebido = false, estadoOverride, onFilasV
       dataIndex: "fecha_requerida",
       width: 105,
       sorter: (a, b) => (a.fecha_requerida || "").localeCompare(b.fecha_requerida || ""),
-      filters: [...new Set(allData.map((r) => r.fecha_requerida ? formatDateOnly(r.fecha_requerida) : null).filter(Boolean) as string[])]
+      filters: [...new Set(filteredData.map((r) => r.fecha_requerida ? formatDateOnly(r.fecha_requerida) : null).filter(Boolean) as string[])]
         .sort().map((v) => ({ text: v, value: v })),
       filterSearch: true,
       onFilter: (value, r) => (r.fecha_requerida ? formatDateOnly(r.fecha_requerida) : "") === value,
