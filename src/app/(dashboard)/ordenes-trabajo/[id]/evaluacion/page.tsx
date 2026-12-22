@@ -34,6 +34,7 @@ import {
   CloseCircleOutlined,
   EditOutlined,
   ClockCircleOutlined,
+  ScanOutlined,
 } from "@ant-design/icons";
 import type { UploadFile } from "antd/es/upload/interface";
 import { brand } from "@/lib/theme";
@@ -57,6 +58,14 @@ import { useUnsavedChangesWarning, confirmLeave } from "@/lib/unsaved-changes";
 import { useSession } from "next-auth/react";
 
 import { formatDateOnly } from "@/lib/dates";
+import { PREFIJO_MODELO_EVALUACION } from "@/lib/evaluacion-campos";
+import {
+  type HojaEvaluacionLeida,
+  MODELOS_CON_LECTURA_HOJA,
+  hojaLeidaADatosFormulario,
+  sistemaMedicionHoja,
+  textoSellosHoja,
+} from "@/lib/hoja-evaluacion-escaneada";
 const { Title, Text } = Typography;
 const { TextArea } = Input;
 
@@ -178,6 +187,15 @@ export default function EvaluacionPage() {
   // (el portal del modal no matchea server vs cliente en React 19).
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
+  // Lectura automática de la hoja manuscrita escaneada (Claude).
+  const [leyendoHoja, setLeyendoHoja] = useState<"subiendo" | "leyendo" | null>(null);
+  const [lecturaHoja, setLecturaHoja] = useState<{
+    archivo: string;
+    llenados: number;
+    conservados: number;
+    dudas: string[];
+    avisos: string[];
+  } | null>(null);
 
   const cargarDatos = useCallback(async () => {
     setLoading(true);
@@ -393,6 +411,102 @@ export default function EvaluacionPage() {
       setUploading(false);
     }
     return false; // impedir subida automatica del Upload component
+  };
+
+  // Sube la hoja de evaluación manuscrita escaneada a Adjuntos de la OT (etapa
+  // Evaluación) y la manda a leer. Lo leído SOLO llena campos vacíos del
+  // formulario (nunca pisa lo ya cargado) y no se guarda hasta "Guardar Hoja".
+  // Acepta varios archivos de la MISMA hoja (ej. pág. 1 y pág. 2 por separado):
+  // se leen juntos en una sola lectura.
+  const handleLeerHoja = async (files: File[]) => {
+    if (files.length > 4) {
+      message.warning("Subí como máximo 4 archivos de la misma hoja");
+      return;
+    }
+    try {
+      setLeyendoHoja("subiendo");
+      setLecturaHoja(null);
+      const adjuntoIds: number[] = [];
+      for (const file of files) {
+        const meta = await uploadToR2({
+          file,
+          uploadUrlEndpoint: `/api/ordenes-trabajo/${otId}/adjuntos/upload-url`,
+          extra: { etapa: "evaluacion" },
+        });
+        const resAdj = await fetch(`/api/ordenes-trabajo/${otId}/adjuntos`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...meta, etapa: "evaluacion", es_hoja_escaneada: true }),
+        });
+        const jsonAdj = await resAdj.json();
+        if (!resAdj.ok) throw new Error(jsonAdj.error || `No se pudo guardar ${file.name} en Adjuntos`);
+        adjuntoIds.push(jsonAdj.data.id);
+      }
+
+      setLeyendoHoja("leyendo");
+      const res = await fetch(`/api/ordenes-trabajo/${otId}/evaluacion/leer-hoja`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ adjunto_ids: adjuntoIds }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "No se pudo leer la hoja");
+      const hoja = json.data as HojaEvaluacionLeida;
+
+      // Medidas, resultados y recomendaciones por componente → solo vacíos.
+      const prefijo = PREFIJO_MODELO_EVALUACION[modeloEvaluacion] ?? "t1";
+      const leidos = hojaLeidaADatosFormulario(hoja, prefijo);
+      const nuevos: Record<string, unknown> = {};
+      let conservados = 0;
+      for (const [k, v] of Object.entries(leidos)) {
+        const actual = datosFormulario[k];
+        if (actual == null || actual === "") nuevos[k] = v;
+        else if (actual !== v) conservados++;
+      }
+      setDatosFormulario({ ...datosFormulario, ...nuevos });
+
+      const avisos: string[] = [];
+      const sm = sistemaMedicionHoja(hoja);
+      if (sm && sm !== sistemaMedicion) {
+        setSistemaMedicion(sm);
+        avisos.push(`Sistema de medición cambiado a ${sm === "Imperial" ? "pulgadas" : "milímetros"} según la hoja.`);
+      }
+      const otHoja = hoja.cabecera.ot.replace(/\D/g, "");
+      if (otHoja && otHoja !== String(ot?.ot ?? "")) {
+        avisos.push(`La hoja dice OT ${hoja.cabecera.ot} y esta es la OT ${ot?.ot}: verificá que sea la hoja correcta.`);
+      }
+
+      // Cabecera del formulario (fecha, evaluado por, recomendaciones generales).
+      const valores = form.getFieldsValue();
+      const cab: Record<string, unknown> = {};
+      const fecha = /^\d{4}-\d{2}-\d{2}$/.test(hoja.cabecera.fecha_evaluacion) ? dayjs(hoja.cabecera.fecha_evaluacion) : null;
+      if (!valores.fecha_evaluacion && fecha?.isValid()) cab.fecha_evaluacion = fecha;
+      const nombreHoja = hoja.cabecera.evaluado_por.trim();
+      if (!valores.evaluado_por && nombreHoja) {
+        const norm = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        const partes = norm(nombreHoja).split(/\s+/).filter((x) => x.length > 2);
+        const match = trabajadores.find((t) => partes.length > 0 && partes.every((x) => norm(t.nombre).includes(x)));
+        if (match) cab.evaluado_por = match.nombre;
+        else avisos.push(`"Evaluado por: ${nombreHoja}" no coincide con ningún trabajador; elegilo a mano.`);
+      }
+      const sellos = textoSellosHoja(hoja);
+      if (sellos && !valores.recomendaciones_general) cab.recomendaciones_general = sellos;
+      if (Object.keys(cab).length > 0) form.setFieldsValue(cab);
+
+      setDirty(true);
+      setLecturaHoja({
+        archivo: files.map((f) => f.name).join(" + "),
+        llenados: Object.keys(nuevos).length + Object.keys(cab).length,
+        conservados,
+        dudas: hoja.dudas ?? [],
+        avisos,
+      });
+      message.success("Hoja leída: revisá los valores antes de guardar");
+    } catch (err: unknown) {
+      message.error(err instanceof Error ? err.message : "Error al leer la hoja");
+    } finally {
+      setLeyendoHoja(null);
+    }
   };
 
   const handleGenerarWord = async () => {
@@ -831,6 +945,74 @@ export default function EvaluacionPage() {
           </Row>
         </Form>
       </Card>
+
+      {/* ── Lectura automática de la hoja manuscrita escaneada ── */}
+      {puedeEditar && (
+        <Card
+          title={
+            <Space>
+              <ScanOutlined />
+              Llenar desde la hoja escaneada
+            </Space>
+          }
+          style={{ marginBottom: 16 }}
+        >
+          {MODELOS_CON_LECTURA_HOJA.has(modeloEvaluacion) ? (
+            <>
+              <Upload
+                // Con varios archivos antd llama beforeUpload una vez por archivo:
+                // se procesa la tanda completa solo en el último.
+                beforeUpload={(file, lista) => {
+                  if (file.uid === lista[lista.length - 1]?.uid) void handleLeerHoja(lista as File[]);
+                  return false;
+                }}
+                showUploadList={false}
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                multiple
+                disabled={!!leyendoHoja}
+              >
+                <Button type="primary" ghost icon={<ScanOutlined />} loading={!!leyendoHoja}>
+                  {leyendoHoja === "subiendo"
+                    ? "Subiendo hoja..."
+                    : leyendoHoja === "leyendo"
+                      ? "Leyendo hoja (puede tardar 1 minuto)..."
+                      : "Subir hoja escaneada (PDF o fotos)"}
+                </Button>
+              </Upload>
+              <Text type="secondary" style={{ display: "block", marginTop: 8, fontSize: 12 }}>
+                Se lee la hoja F-EC-01 llenada a mano y se completan los campos vacíos de abajo. Si la hoja está en
+                varios archivos (pág. 1 y 2 por separado), seleccionalos juntos. El archivo queda
+                en Adjuntos de la OT (Evaluación). Después: revisá → <b>Guardar Hoja</b> (borrador) →{" "}
+                <b>Descargar Word</b> para ver el informe → <b>Enviar a revisión</b>.
+              </Text>
+              {lecturaHoja && (
+                <Alert
+                  style={{ marginTop: 12 }}
+                  type={lecturaHoja.dudas.length > 0 || lecturaHoja.avisos.length > 0 ? "warning" : "info"}
+                  showIcon
+                  closable
+                  onClose={() => setLecturaHoja(null)}
+                  title={`${lecturaHoja.archivo}: ${lecturaHoja.llenados} campo(s) llenado(s)${
+                    lecturaHoja.conservados > 0 ? ` · ${lecturaHoja.conservados} ya tenían otro valor y no se tocaron` : ""
+                  }. Revisá cada valor contra la hoja antes de guardar.`}
+                  description={
+                    lecturaHoja.dudas.length + lecturaHoja.avisos.length > 0 ? (
+                      <ul style={{ margin: 0, paddingLeft: 18 }}>
+                        {lecturaHoja.avisos.map((a, i) => <li key={`a${i}`}>{a}</li>)}
+                        {lecturaHoja.dudas.map((d, i) => <li key={`d${i}`}>Revisar: {d}</li>)}
+                      </ul>
+                    ) : undefined
+                  }
+                />
+              )}
+            </>
+          ) : (
+            <Text type="secondary">
+              La lectura automática está disponible para cilindros hidráulicos (vástago simple, pivotado, doble vástago).
+            </Text>
+          )}
+        </Card>
+      )}
 
       {/* ── Seccion 3: Formulario dinamico de evaluacion ── */}
       <EvaluacionFormulario

@@ -81,12 +81,15 @@ export async function POST(req: NextRequest, { params }: Params) {
     } catch {
       return NextResponse.json({ error: "JSON inválido" }, { status: 400 });
     }
-    const { key, nombre_archivo, tipo_mime, tamano, etapa } = body as {
+    const { key, nombre_archivo, tipo_mime, tamano, etapa, es_hoja_escaneada } = body as {
       key?: unknown;
       nombre_archivo?: unknown;
       tipo_mime?: unknown;
       tamano?: unknown;
       etapa?: unknown;
+      /** Hoja de evaluación manuscrita escaneada (lectura automática): va a
+       *  Adjuntos pero NO ocupa el slot del informe de la evaluación. */
+      es_hoja_escaneada?: unknown;
     };
 
     if (typeof key !== "string" || key.length === 0) {
@@ -166,7 +169,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     // (carpeta evaluaciones/) y lo registramos. Es "rellenar el hueco": NUNCA
     // pisa un informe ya existente ni una hoja bloqueada (APROBADA/PENDIENTE).
     // Best-effort: si falla, no rompe la subida del adjunto.
-    if (etapa === "evaluacion") {
+    if (etapa === "evaluacion" && es_hoja_escaneada !== true) {
       try {
         const evalSheet = await prisma.evaluacionTecnica.findFirst({
           where: { ot_id: otId },
