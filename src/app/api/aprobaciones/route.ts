@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { parseInt4Safe, formatOtCodigo, formatOtInternaCodigo } from "@/lib/ot-formato";
+import { avisosCromado, esServicioCromado, type CromadoVigente } from "@/lib/medidas-cromado";
 
 // La OC no guarda ot_id en cabecera desde que Crear OC permite varias OTs por
 // compra: la OT "de la OC" se deriva de sus items (externa o interna). Devuelve
@@ -219,9 +220,44 @@ export async function GET(req: NextRequest) {
       .sort((a, b) => (b.fecha ? new Date(b.fecha).getTime() : 0) - (a.fecha ? new Date(a.fecha).getTime() : 0))
       .slice(0, histLimit);
 
+    // Aviso de cromados (4º en la OT o pieza repetida). Solo OT externa: una
+    // OT interna junta vástagos de varios cilindros (ej. OI003126).
+    const otsCromado = [...new Set(reqs_pendientes
+      .filter((r) => r.ot_id != null && esServicioCromado(r.tipo_codigo, r.descripcion))
+      .map((r) => r.ot_id as number))];
+    const cromadosPorOt = new Map<number, CromadoVigente[]>();
+    if (otsCromado.length) {
+      const vigentes = await prisma.oTRepuesto.findMany({
+        where: {
+          ot_id: { in: otsCromado },
+          tipo_codigo: "SER",
+          descripcion: { contains: "crom", mode: "insensitive" },
+          OR: [{ status_requerimiento_codigo: null }, { status_requerimiento_codigo: { notIn: ["ANULADO", "DESAPROBADO"] } }],
+          AND: [{ OR: [{ solo_para_oc: false }, { solo_para_oc: null }] }],
+        },
+        select: {
+          id: true, ot_id: true, nro_req: true, item_req: true, descripcion: true, oc_descripcion: true,
+          observaciones: true, status_requerimiento_codigo: true,
+        },
+      });
+      for (const v of vigentes) {
+        // "crom" en SQL es solo un prefiltro (también trae "micrometro").
+        if (!esServicioCromado("SER", v.descripcion)) continue;
+        const arr = cromadosPorOt.get(v.ot_id!) ?? [];
+        arr.push(v);
+        cromadosPorOt.set(v.ot_id!, arr);
+      }
+    }
+    const reqsConAvisos = reqs_pendientes.map((r) => ({
+      ...r,
+      avisos_cromado: r.ot_id != null && esServicioCromado(r.tipo_codigo, r.descripcion)
+        ? avisosCromado(r.id, cromadosPorOt.get(r.ot_id) ?? [])
+        : [],
+    }));
+
     return NextResponse.json({
       ocs_pendientes,
-      reqs_pendientes,
+      reqs_pendientes: reqsConAvisos,
       historial,
       counts: {
         ocs: ocs_pendientes.length,

@@ -11,7 +11,7 @@ import type { UploadFile } from "antd";
 import {
   CheckOutlined, CloseOutlined, ReloadOutlined, EyeOutlined, FileProtectOutlined,
   ShoppingCartOutlined, InboxOutlined, InfoCircleOutlined, HistoryOutlined,
-  ClockCircleOutlined, PaperClipOutlined, DeleteOutlined,
+  ClockCircleOutlined, PaperClipOutlined, DeleteOutlined, WarningOutlined,
 } from "@ant-design/icons";
 import { uploadToR2 } from "@/lib/r2-client";
 import type { ColumnsType } from "antd/es/table";
@@ -180,6 +180,8 @@ interface ReqPendiente {
   po_id?: number | null;
   nro_oc?: string | null;
   compra?: { id: number; numero_po: string; status_oc_codigo: string | null } | null;
+  // Cromados: 4º de la OT o pieza repetida (lo calcula /api/aprobaciones). Solo aviso.
+  avisos_cromado?: string[];
   // Firmas de liberación A/B ya estampadas.
   liberaciones?: FirmaLiberacion[];
 }
@@ -1303,11 +1305,21 @@ export default function AceptacionesPage() {
         { label: "Código material", key: "cod_material", value: (r) => r.material?.codigo ?? "" },
         { label: "Material / Descripción", key: "descripcion", value: (r) => r.material?.descripcion ?? r.descripcion ?? "" },
         { label: "Observaciones", key: "observaciones", value: (r) => r.observaciones ?? "" },
+        { label: "Aviso cromado", key: "avisos_cromado", value: (r) => (r.avisos_cromado ?? []).join(" ") },
       ],
       render: (_, r) => (
         <div style={{ lineHeight: 1.2 }}>
           {r.material?.codigo && <Tag style={{ fontSize: 10, marginRight: 4 }}>{r.material.codigo}</Tag>}
           {r.material?.descripcion ?? r.descripcion ?? "—"}
+          {(r.avisos_cromado?.length ?? 0) > 0 && (
+            <div style={{ marginTop: 4 }}>
+              <Tooltip title={r.avisos_cromado!.join(" ")}>
+                <Tag color="warning" icon={<WarningOutlined />} style={{ fontSize: 11, whiteSpace: "normal", margin: 0 }}>
+                  {r.avisos_cromado!.length === 1 ? r.avisos_cromado![0] : `${r.avisos_cromado!.length} avisos de cromado: ${r.avisos_cromado!.join(" ")}`}
+                </Tag>
+              </Tooltip>
+            </div>
+          )}
           {r.observaciones && (
             <div style={{ fontSize: 11, color: "#888", fontStyle: "italic", marginTop: 2 }}>
               {r.observaciones}

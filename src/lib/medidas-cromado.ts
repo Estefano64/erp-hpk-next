@@ -255,3 +255,84 @@ export function sugerenciaOCCromado(observaciones: string | null | undefined): s
   const partes = [d ? `Ø ${d[1]}` : null, L ? `L ${L[1]}` : null].filter(Boolean).join(" x ");
   return `${pieza} ${partes} ${u}`;
 }
+
+// ── Aviso en Aprobaciones: 4º cromado o pieza repetida ──────────────────
+// Regla del taller (2026-12-22): un cilindro lleva como mucho 3 cromados
+// (vástago + cuerpo intermedio 1 + cuerpo intermedio 2). Un 4º, o dos de la
+// misma pieza, es casi siempre un doble requerimiento (OTs 406626, 409426,
+// 414426). Es AVISO para el aprobador, no bloquea.
+export const TOPE_CROMADOS_OT = 3;
+
+export interface CromadoVigente {
+  id: number;
+  nro_req: string | null;
+  item_req: number | null;
+  descripcion: string | null;
+  oc_descripcion?: string | null;
+  observaciones: string | null;
+  status_requerimiento_codigo: string | null;
+}
+
+/**
+ * Pieza de un cromado: descripción del req, luego sus observaciones y recién
+ * al final la descripción de la OC (en OCs viejas la OC decía "vástago" para
+ * un cuerpo intermedio, ej. 406626-4 ítem 1: OC "vástago Ø 10.5", obs "CI 1").
+ */
+export function piezaDeCromado(c: Pick<CromadoVigente, "descripcion" | "oc_descripcion" | "observaciones">): string | null {
+  return piezaIndicada(c.descripcion, null)
+    ?? piezaIndicada(null, c.observaciones)
+    ?? piezaDeLineaMedidas(c.observaciones, true)
+    ?? piezaIndicada(c.oc_descripcion, null)
+    ?? piezaDeLineaMedidas(c.observaciones, false);
+}
+
+/**
+ * Pieza según la línea automática de medidas. `explicita`: solo la de
+ * telescópicos, "Medidas evaluación (Etapa 2): …" / "(Vástago): …", que es
+ * fiable. Si no, también la genérica "Medidas evaluación: Ø vástago …": va
+ * DESPUÉS del texto de la OC porque antes de la lógica de telescópicos se
+ * ponía en todos los cromados de la OT (414726: vástago + CI, los dos con
+ * "Ø vástago").
+ */
+function piezaDeLineaMedidas(obs: string | null | undefined, explicita: boolean): string | null {
+  const l = (obs ?? "").split(/\r?\n/).find(esLineaMedidas);
+  if (!l) return null;
+  const t = l.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const m = t.match(/\((vastago|etapa\s*([1-9]))\)/);
+  if (m) return m[2] ? `Etapa ${m[2]}` : "Vástago";
+  if (!explicita && /:\s*ø\s*vastago/.test(t)) return "Vástago";
+  return null;
+}
+
+/**
+ * Avisos para el cromado `id` dado el resto de cromados vigentes (no
+ * anulados ni desaprobados) de su misma OT, incluido él mismo.
+ */
+export function avisosCromado(id: number, vigentes: CromadoVigente[]): string[] {
+  const yo = vigentes.find((c) => c.id === id);
+  if (!yo) return [];
+  const ref = (c: CromadoVigente) => `${c.nro_req ?? "?"} ítem ${c.item_req ?? "?"}`;
+  const avisos: string[] = [];
+  const otros = vigentes.filter((c) => c.id !== id).sort((a, b) => a.id - b.id);
+  if (vigentes.length > TOPE_CROMADOS_OT) {
+    avisos.push(
+      `La OT tendría ${vigentes.length} cromados (tope ${TOPE_CROMADOS_OT}: vástago + 2 cuerpos intermedios). ` +
+      `Ya hay: ${otros.map((c) => `${ref(c)} (${piezaDeCromado(c) ?? "sin pieza"})`).join(", ")}.`,
+    );
+  }
+  const pieza = piezaDeCromado(yo);
+  if (pieza) {
+    const mismos = otros.filter((c) => piezaDeCromado(c) === pieza);
+    if (mismos.length) {
+      avisos.push(`Cromado de ${pieza} pedido otra vez: ya está en ${mismos.map(ref).join(", ")}.`);
+    } else if (pieza === "Vástago") {
+      // Reqs viejos ("SVC Cromado" a secas, antes de exigir la pieza): en un
+      // cilindro normal el único cromado es el del vástago.
+      const sinPieza = otros.filter((c) => piezaDeCromado(c) == null);
+      if (sinPieza.length) {
+        avisos.push(`Posible segundo cromado de Vástago: la OT ya tiene ${sinPieza.map(ref).join(", ")} sin pieza indicada (probablemente el vástago).`);
+      }
+    }
+  }
+  return avisos;
+}
