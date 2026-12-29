@@ -755,17 +755,47 @@ export default function AceptacionesPage() {
     });
   }
 
+  // Del lote, separa lo que el usuario puede firmar ahora (su turno) de lo que
+  // espera a otro nivel: antes se mandaba todo y el server rechazaba esos en
+  // silencio ("N con error"), dando la impresión de que el lote los aprobaba.
+  function separarPorTurno<T extends { id: number }>(
+    ids: number[], filas: T[], turno: (f: T) => { puedo: boolean; titulo: string },
+  ): { mios: number[]; ajenos: string[] } {
+    const mios: number[] = [];
+    const ajenos: string[] = [];
+    for (const id of ids) {
+      const f = filas.find((x) => x.id === id);
+      if (!f) continue;
+      const t = turno(f);
+      if (t.puedo) mios.push(id); else ajenos.push(t.titulo);
+    }
+    return { mios, ajenos };
+  }
+  function avisoAjenos(ajenos: string[], doc: string): string | null {
+    if (ajenos.length === 0) return null;
+    const motivos = [...new Set(ajenos)].join(" · ");
+    return `${ajenos.length} ${doc} no se ${ajenos.length === 1 ? "aprobará" : "aprobarán"}: todavía no es tu turno (${motivos}).`;
+  }
+
   function bulkAceptarOC() {
     if (selOcs.length === 0) return;
+    const { mios, ajenos } = separarPorTurno(selOcs, ocs, turnoOC);
+    if (mios.length === 0) {
+      message.warning(avisoAjenos(ajenos, "OC(s)"));
+      return;
+    }
     // Mismo set de 3 campos que el modal individual; se aplican a TODAS las
     // OCs del lote por igual (auditoría: cada OC recibe el mismo trío).
     let descripcion = "";
     let detalle = "";
     let comentario = "";
     modal.confirm({
-      title: `Aceptar ${selOcs.length} OC(s)`,
+      title: `Aceptar ${mios.length} OC(s)`,
       content: (
         <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
+          {ajenos.length > 0 && (
+            <Text type="warning" style={{ fontSize: 12 }}>{avisoAjenos(ajenos, "OC(s)")}</Text>
+          )}
           <Text type="secondary" style={{ fontSize: 11 }}>
             Los 3 campos son opcionales y se aplican a TODAS las OCs del lote.
           </Text>
@@ -813,31 +843,43 @@ export default function AceptacionesPage() {
           descripcion: descripcion.trim() || null,
           detalle: detalle.trim() || null,
         });
-        let ok = 0, errs = 0;
-        for (const id of selOcs) {
+        let ok = 0;
+        const errores: string[] = [];
+        for (const id of mios) {
           const res = await fetch(`/api/compras/${id}/aceptar`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body,
           });
-          if (res.ok) ok++; else errs++;
+          if (res.ok) ok++;
+          else errores.push((await res.json().catch(() => null))?.error ?? `HTTP ${res.status}`);
         }
         if (ok > 0) message.success(`${ok} OC(s) aceptada(s).`);
-        if (errs > 0) message.warning(`${errs} con error.`);
+        if (errores.length > 0) message.error(`${errores.length} no se aceptaron: ${[...new Set(errores)].join(" · ")}`, 8);
         setSelOcs([]); fetchData();
       },
     });
   }
   async function bulkAprobarRQ() {
     if (selReqs.length === 0) return;
+    const { mios, ajenos } = separarPorTurno(selReqs, reqs, turnoRQ);
+    if (mios.length === 0) {
+      message.warning(avisoAjenos(ajenos, "requerimiento(s)"));
+      return;
+    }
     // Pedimos comentario opcional ANTES de disparar la cascada de aprobar.
     // El mismo comentario va a TODOS los items del lote (los aprobaciones
     // posteriores pueden tocar el comentario uno por uno si hace falta).
     let comentario = "";
     modal.confirm({
-      title: `Aprobar ${selReqs.length} requerimiento(s)`,
+      title: `Aprobar ${mios.length} requerimiento(s)`,
       content: (
         <div style={{ marginTop: 8 }}>
+          {ajenos.length > 0 && (
+            <Text type="warning" style={{ fontSize: 12, display: "block", marginBottom: 8 }}>
+              {avisoAjenos(ajenos, "requerimiento(s)")}
+            </Text>
+          )}
           <Text style={{ fontSize: 12 }}>
             Comentario / recomendación{" "}
                      </Text>
@@ -860,8 +902,9 @@ export default function AceptacionesPage() {
       onOk: async () => {
         const txt = comentario.trim();
         const body = txt ? { comentario: txt } : undefined;
-        let ok = 0, errs = 0;
-        for (const id of selReqs) {
+        let ok = 0;
+        const errores: string[] = [];
+        for (const id of mios) {
           const r = await postConReintentos(
             `/api/requerimientos/${id}/aprobar`,
             {
@@ -870,10 +913,10 @@ export default function AceptacionesPage() {
               body: body ? JSON.stringify(body) : undefined,
             },
           );
-          if (r.ok) ok++; else errs++;
+          if (r.ok) ok++; else errores.push(r.error ?? `HTTP ${r.status}`);
         }
         if (ok > 0) message.success(`${ok} requerimiento(s) aprobado(s).`);
-        if (errs > 0) message.warning(`${errs} con error tras reintentos.`);
+        if (errores.length > 0) message.error(`${errores.length} no se aprobaron: ${[...new Set(errores)].join(" · ")}`, 8);
         setSelReqs([]);
         fetchData();
       },
