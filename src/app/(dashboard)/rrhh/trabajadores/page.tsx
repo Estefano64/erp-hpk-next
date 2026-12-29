@@ -886,7 +886,13 @@ export default function TrabajadoresPage() {
           <Form.Item name="dni" label="DNI">
             <Input maxLength={20} />
           </Form.Item>
-          <Form.Item name="area" label="Área" rules={[{ required: true, message: "Requerido" }]}>
+          {/* mode="tags" (elegir o tipear nueva) entrega un array: el API espera
+              texto, así que se guarda la última etiqueta como string. */}
+          <Form.Item
+            name="area" label="Área" rules={[{ required: true, message: "Requerido" }]}
+            normalize={(v: unknown) => (Array.isArray(v) ? (v.length ? String(v[v.length - 1]).trim() || undefined : undefined) : v)}
+            getValueProps={(v: unknown) => ({ value: v ? [v] : [] })}
+          >
             <Select
               showSearch allowClear
               placeholder="Seleccioná o tipeá nueva..."
